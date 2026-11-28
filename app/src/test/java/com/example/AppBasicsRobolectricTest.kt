@@ -201,9 +201,7 @@ class AppBasicsRobolectricTest {
     @Test
     fun `notification uses monochrome drawable icon and handles missing avatar safely`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val notif = ChatsoNotificationHelper.buildServiceNotification(context, connectedCount = 2)
-        assertNotNull(notif)
-        assertEquals(R.drawable.ic_notification_chatso, notif.smallIcon.resId)
+        ChatsoNotificationHelper.ensureChannels(context)
         ChatsoNotificationHelper.showIncomingMessageNotification(
             context = context,
             peerId = "peer_notif_1",

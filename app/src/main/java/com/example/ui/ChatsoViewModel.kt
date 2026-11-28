@@ -34,7 +34,6 @@ import com.example.media.VoicePlaybackState
 import com.example.media.VoicePlayerController
 import com.example.media.VoiceRecorderController
 import com.example.media.VoiceRecordingState
-import com.example.network.ChatsoConnectionService
 import com.example.network.ChatsoSharingShortcuts
 import com.example.network.IrohRelayUrlUtils
 import com.example.network.NetworkUtils
@@ -631,7 +630,6 @@ class ChatsoViewModel(application: Application) : AndroidViewModel(application) 
     fun toggleBackgroundConnection(enabled: Boolean) {
         viewModelScope.launch {
             identityStore.setBackgroundConnectionEnabled(enabled)
-            ChatsoConnectionService.syncServiceState(getApplication(), enabled)
             _snackbarMessage.value = if (enabled) {
                 str(R.string.msg_bg_conn_on)
             } else {

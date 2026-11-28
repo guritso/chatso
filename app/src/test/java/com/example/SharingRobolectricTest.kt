@@ -314,6 +314,10 @@ class SharingRobolectricTest {
             "App should use external camera only without declaring CAMERA permission",
             permissions.contains(Manifest.permission.CAMERA)
         )
+        assertFalse(
+            "App should not declare FOREGROUND_SERVICE for persistent notification",
+            permissions.contains(Manifest.permission.FOREGROUND_SERVICE)
+        )
     }
 
     @Test

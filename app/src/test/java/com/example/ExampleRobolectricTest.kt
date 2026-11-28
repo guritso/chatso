@@ -26,7 +26,6 @@ import android.app.RemoteInput
 import android.content.Intent
 import android.os.Bundle
 import androidx.core.app.NotificationCompat
-import com.example.network.ChatsoConnectionService
 import com.example.network.ChatsoNotificationActionReceiver
 import com.example.network.ChatsoNotificationHelper
 import com.example.network.DiscoveryManager
@@ -584,9 +583,7 @@ class ExampleRobolectricTest {
     @Test
     fun `notification uses monochrome drawable icon and handles missing avatar safely`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val notif = ChatsoNotificationHelper.buildServiceNotification(context, connectedCount = 2)
-        assertNotNull(notif)
-        assertEquals(R.drawable.ic_notification_chatso, notif.smallIcon.resId)
+        ChatsoNotificationHelper.ensureChannels(context)
         ChatsoNotificationHelper.showIncomingMessageNotification(
             context = context,
             peerId = "peer_notif_1",

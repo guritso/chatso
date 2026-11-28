@@ -36,7 +36,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.SystemUpdate
@@ -82,11 +81,9 @@ import com.example.data.LocaleHelper
 import com.example.data.PeerPresence
 import com.example.data.ThemeMode
 import com.example.data.ThemePalette
-import com.example.network.ChatsoConnectionService
 import com.example.network.ChatsoNotificationHelper
 import com.example.network.ChatsoSharingShortcuts
 import com.example.network.DeepLinkParser
-import com.example.network.NetworkUtils
 import com.example.network.RawShareRequest
 import com.example.network.ShareIntentParser
 import com.example.ui.ChatsoViewModel
@@ -215,17 +212,13 @@ fun ChatsoRootApp(
         onConsumedShareRequest()
     }
 
-    LaunchedEffect(identity?.isInitialized, identity?.backgroundConnectionEnabled) {
+    LaunchedEffect(identity?.isInitialized) {
         val id = identity ?: return@LaunchedEffect
-        ChatsoConnectionService.syncServiceState(
-            context = context,
-            shouldRun = id.isInitialized && id.backgroundConnectionEnabled
-        )
         if (id.isInitialized && !checkedUpdateOnLaunch) {
             checkedUpdateOnLaunch = true
             viewModel.checkForUpdates(manual = false)
         }
-        if (id.isInitialized && id.backgroundConnectionEnabled &&
+        if (id.isInitialized &&
             !askedNotifPermission &&
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
         ) {
@@ -322,49 +315,6 @@ fun ChatsoRootApp(
                 viewModel = viewModel,
                 snackbarHostState = snackbarHostState
             )
-
-            // Ask user once to disable battery optimization for reliable background P2P messaging
-            val needsBatteryExemption = remember(currentIdentity.batteryPromptDismissed) {
-                !currentIdentity.batteryPromptDismissed &&
-                    !NetworkUtils.isIgnoringBatteryOptimizations(context)
-            }
-            if (needsBatteryExemption) {
-                AlertDialog(
-                    onDismissRequest = { viewModel.dismissBatteryPrompt() },
-                    icon = {
-                        Icon(
-                            imageVector = Icons.Filled.BatteryChargingFull,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    },
-                    title = { Text(stringResource(R.string.battery_dialog_title)) },
-                    text = { Text(stringResource(R.string.battery_dialog_body)) },
-                    confirmButton = {
-                        Button(
-                            onClick = {
-                                viewModel.dismissBatteryPrompt()
-                                NetworkUtils.openBatteryOptimizationRequest(context)
-                            },
-                            modifier = Modifier.testTag("battery_dialog_confirm_button")
-                        ) {
-                            Text(
-                                text = stringResource(R.string.battery_dialog_confirm),
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    },
-                    dismissButton = {
-                        TextButton(
-                            onClick = { viewModel.dismissBatteryPrompt() },
-                            modifier = Modifier.testTag("battery_dialog_later_button")
-                        ) {
-                            Text(stringResource(R.string.later_btn))
-                        }
-                    }
-                )
-            }
 
             val availableUpdate = (updateUiState as? UpdateUiState.UpdateAvailable)?.info
             if (availableUpdate != null) {

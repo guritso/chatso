@@ -130,7 +130,7 @@ fun SettingsScreen(
     boundPort: Int,
     onToggleDiscoverable: (Boolean) -> Unit,
     onToggleBlockUnknown: (Boolean) -> Unit,
-    onToggleBackgroundConnection: (Boolean) -> Unit,
+    onToggleBackgroundConnection: (Boolean) -> Unit = {},
     onUpdateListenPort: (String) -> Unit,
     onChangeTheme: (ThemeMode) -> Unit,
     onChangePalette: (ThemePalette) -> Unit,
@@ -483,38 +483,6 @@ fun SettingsScreen(
                         }
 
                         Spacer(modifier = Modifier.height(12.dp))
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onToggleBackgroundConnection(!identity.backgroundConnectionEnabled) }
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = stringResource(R.string.bg_conn_title),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    text = stringResource(R.string.bg_conn_desc),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Switch(
-                                checked = identity.backgroundConnectionEnabled,
-                                onCheckedChange = onToggleBackgroundConnection,
-                                modifier = Modifier.testTag("settings_bg_connection_switch")
-                            )
-                        }
-
-                        HorizontalDivider(
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
-                            modifier = Modifier.padding(vertical = 12.dp)
-                        )
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
