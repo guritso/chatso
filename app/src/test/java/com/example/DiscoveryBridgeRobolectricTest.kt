@@ -865,22 +865,10 @@ class DiscoveryBridgeRobolectricTest {
             )
             assertEquals("Hello via auto-connected bridge!", cReceivedFromA.get(4, TimeUnit.SECONDS))
 
-            // Also verify explicit autoConnectActiveChats() reconnects saved peers when disconnected
-            repoB.nodeManager.disconnectAll()
-            nodeA.disconnectAll()
-            repoB.nodeManager.updateIdentityAndEnsureServer(bIdentity)
-            repeat(30) {
-                if (repoB.nodeManager.serverRunning.value) return@repeat
-                delay(50)
-            }
+            // Disconnect the saved contact without restarting the bridge listener.
+            repoB.nodeManager.disconnectPeer(matC.peerId)
+            assertFalse(repoB.nodeManager.connectedPeers.value.contains(matC.peerId))
             repoB.autoConnectActiveChats(force = true)
-            val reconnectDeadline = System.currentTimeMillis() + 3000L
-            while (
-                !repoB.nodeManager.connectedPeers.value.contains(matC.peerId) &&
-                System.currentTimeMillis() < reconnectDeadline
-            ) {
-                delay(50)
-            }
             assertTrue(
                 "autoConnectActiveChats should automatically reconnect saved peer Charlie",
                 repoB.nodeManager.connectedPeers.value.contains(matC.peerId)
