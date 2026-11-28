@@ -5,7 +5,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.net.Uri
-import androidx.camera.core.ImageProxy
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
@@ -17,7 +16,6 @@ import com.google.zxing.DecodeHintType
 import com.google.zxing.EncodeHintType
 import com.google.zxing.LuminanceSource
 import com.google.zxing.MultiFormatReader
-import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.GlobalHistogramBinarizer
 import com.google.zxing.common.HybridBinarizer
@@ -242,60 +240,6 @@ object QrCodeHelper {
             }
         } catch (_: Throwable) {
             source
-        }
-    }
-
-    fun decodeFromImageProxy(imageProxy: ImageProxy): String? {
-        return try {
-            val plane = imageProxy.planes.firstOrNull() ?: return null
-            val width = imageProxy.width
-            val height = imageProxy.height
-            if (width <= 0 || height <= 0) return null
-
-            val buffer = plane.buffer
-            buffer.rewind()
-            val rowStride = plane.rowStride
-            val pixelStride = plane.pixelStride
-
-            val tightBytes = ByteArray(width * height)
-            if (rowStride == width && pixelStride == 1 && buffer.remaining() >= tightBytes.size) {
-                buffer.get(tightBytes, 0, tightBytes.size)
-            } else {
-                val rowBuffer = ByteArray(rowStride)
-                for (y in 0 until height) {
-                    val toRead = minOf(rowStride, buffer.remaining())
-                    if (toRead <= 0) break
-                    buffer.get(rowBuffer, 0, toRead)
-                    val destOffset = y * width
-                    if (pixelStride == 1) {
-                        val count = minOf(width, toRead)
-                        System.arraycopy(rowBuffer, 0, tightBytes, destOffset, count)
-                    } else {
-                        for (x in 0 until width) {
-                            val srcIdx = x * pixelStride
-                            if (srcIdx < toRead) {
-                                tightBytes[destOffset + x] = rowBuffer[srcIdx]
-                            }
-                        }
-                    }
-                }
-            }
-
-            val source = PlanarYUVLuminanceSource(
-                tightBytes,
-                width,
-                height,
-                0,
-                0,
-                width,
-                height,
-                false
-            )
-            decodeLuminanceSourceWithZxing(source)
-        } catch (_: Throwable) {
-            null
-        } finally {
-            runCatching { imageProxy.close() }
         }
     }
 

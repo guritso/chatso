@@ -328,6 +328,7 @@
     <string name="share_load_failed">Geteilter Inhalt konnte nicht gelesen werden.</string>
     <string name="share_change_contact_btn">Anderen wählen</string>
     <string name="share_onboarding_pending">Erstelle zuerst dein Profil, um den geteilten Inhalt zu senden.</string>
+    <string name="deep_link_onboarding_pending">Erstelle zuerst dein Profil, um den Einladungslink zu öffnen.</string>
 
     <string name="stickers_tab_all">Alle</string>
     <string name="stickers_tab_favorites">Favoriten</string>

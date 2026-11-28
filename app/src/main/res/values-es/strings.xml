@@ -328,6 +328,7 @@
     <string name="share_load_failed">No se pudo leer el contenido compartido.</string>
     <string name="share_change_contact_btn">Elegir otro</string>
     <string name="share_onboarding_pending">Termina de crear tu perfil para enviar el contenido compartido.</string>
+    <string name="deep_link_onboarding_pending">Termina de crear tu perfil para abrir el enlace de invitación.</string>
 
     <string name="stickers_tab_all">Todas</string>
     <string name="stickers_tab_favorites">Favoritas</string>

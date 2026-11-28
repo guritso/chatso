@@ -328,6 +328,7 @@
     <string name="share_load_failed">Impossible de lire le contenu partagé.</string>
     <string name="share_change_contact_btn">Changer de contact</string>
     <string name="share_onboarding_pending">Terminez la création de votre profil pour envoyer le contenu partagé.</string>
+    <string name="deep_link_onboarding_pending">Terminez la création de votre profil pour ouvrir le lien d’invitation.</string>
 
     <string name="stickers_tab_all">Tous</string>
     <string name="stickers_tab_favorites">Favoris</string>

@@ -82,3 +82,21 @@ object ShareIntentParser {
         intent?.putExtra(EXTRA_SHARE_CONSUMED, true)
     }
 }
+
+object DeepLinkParser {
+    const val EXTRA_DEEP_LINK_CONSUMED = "com.example.extra.DEEP_LINK_CONSUMED"
+
+    fun parseChatsoUri(intent: Intent?): String? {
+        if (intent == null) return null
+        if ((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return null
+        if (intent.getBooleanExtra(EXTRA_DEEP_LINK_CONSUMED, false)) return null
+        if (intent.action != Intent.ACTION_VIEW) return null
+        val data = intent.data ?: return null
+        if (!data.scheme.equals("chatso", ignoreCase = true)) return null
+        return data.toString().trim().takeIf { it.isNotEmpty() }
+    }
+
+    fun markConsumed(intent: Intent?) {
+        intent?.putExtra(EXTRA_DEEP_LINK_CONSUMED, true)
+    }
+}

@@ -1,5 +1,6 @@
 package com.example
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ComponentName
 import android.content.Context
@@ -19,6 +20,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.data.MessageType
 import com.example.data.PeerEntity
 import com.example.network.ChatsoSharingShortcuts
+import com.example.network.DeepLinkParser
 import com.example.network.RawShareRequest
 import com.example.network.ShareIntentParser
 import com.example.ui.ChatsoViewModel
@@ -287,5 +289,48 @@ class SharingRobolectricTest {
 
         assertEquals(setOf("p1", "p2"), capturedTargets)
         assertEquals("Shared link", capturedMessage)
+    }
+
+    @Test
+    fun `manifest resolves chatso for chatso deep link and omits camera permission`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val pm = context.packageManager
+
+        val deepLinkIntent = Intent(
+            Intent.ACTION_VIEW,
+            Uri.parse("chatso://connect?ip=192.168.1.10&port=48219&pub=abc&name=Alice&token=tok")
+        ).apply {
+            addCategory(Intent.CATEGORY_BROWSABLE)
+        }
+        val resolved = pm.queryIntentActivities(deepLinkIntent, PackageManager.MATCH_DEFAULT_ONLY)
+        assertTrue(
+            "Expected MainActivity to resolve chatso:// ACTION_VIEW links",
+            resolved.any { it.activityInfo?.name == MainActivity::class.java.name }
+        )
+
+        val pkgInfo = pm.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS)
+        val permissions = pkgInfo.requestedPermissions?.toList().orEmpty()
+        assertFalse(
+            "App should use external camera only without declaring CAMERA permission",
+            permissions.contains(Manifest.permission.CAMERA)
+        )
+    }
+
+    @Test
+    fun `deep link parser handles chatso uri and ignores consumed, history, and other schemes`() {
+        val validUri = "chatso://connect?iroh=node123&name=Bob&token=t1"
+        val validIntent = Intent(Intent.ACTION_VIEW, Uri.parse(validUri))
+        assertEquals(validUri, DeepLinkParser.parseChatsoUri(validIntent))
+
+        DeepLinkParser.markConsumed(validIntent)
+        assertNull(DeepLinkParser.parseChatsoUri(validIntent))
+
+        val historyIntent = Intent(Intent.ACTION_VIEW, Uri.parse(validUri)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)
+        }
+        assertNull(DeepLinkParser.parseChatsoUri(historyIntent))
+
+        val httpIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com"))
+        assertNull(DeepLinkParser.parseChatsoUri(httpIntent))
     }
 }

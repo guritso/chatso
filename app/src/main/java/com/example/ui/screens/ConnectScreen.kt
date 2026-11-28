@@ -1,10 +1,8 @@
 package com.example.ui.screens
 
-import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import android.content.pm.PackageManager
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Build
@@ -13,11 +11,6 @@ import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.camera.core.CameraSelector
-import androidx.camera.mlkit.vision.MlKitAnalyzer
-import androidx.camera.view.CameraController
-import androidx.camera.view.LifecycleCameraController
-import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -45,26 +38,20 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
-import androidx.compose.material.icons.filled.FlashOff
-import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.ImageSearch
-import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -72,7 +59,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -97,15 +83,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
-import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
 import com.example.data.DiscoveredPeer
 import com.example.data.IrohRelayMode
@@ -116,14 +98,10 @@ import com.example.data.NetworkEndpointInfo
 import com.example.network.IrohRelayUrlUtils
 import com.example.network.QrCodeHelper
 import com.example.ui.components.ChatsoAvatar
+import com.example.ui.theme.AppIconManager
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.OnlineEmerald
 import com.example.ui.theme.WarningAmber
-import com.google.mlkit.vision.barcode.BarcodeScannerOptions
-import com.google.mlkit.vision.barcode.BarcodeScanning
-import com.google.mlkit.vision.barcode.common.Barcode
-import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
-import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import java.io.File
 
 private data class InviteRouteOption(
@@ -132,7 +110,6 @@ private data class InviteRouteOption(
     val isIrohOnly: Boolean
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ConnectScreen(
     identity: LocalIdentity,
@@ -168,12 +145,11 @@ fun ConnectScreen(
     val clipboard = rememberClipboard()
     val copiedMsg = stringResource(R.string.msg_copied)
     val emptyClipboardMsg = stringResource(R.string.msg_clipboard_empty)
+    val cameraUnavailableMsg = stringResource(R.string.msg_camera_unavailable)
 
     var smartInput by rememberSaveable { mutableStateOf("") }
     var relayUrlInput by rememberSaveable { mutableStateOf("") }
-    var showScannerSheet by rememberSaveable { mutableStateOf(false) }
     var showFullscreenQr by rememberSaveable { mutableStateOf(false) }
-    var pastedInviteText by rememberSaveable { mutableStateOf("") }
     var selectedRouteIndex by rememberSaveable { mutableIntStateOf(0) }
 
     LaunchedEffect(Unit) {
@@ -273,45 +249,44 @@ fun ConnectScreen(
         }
     }
 
-    var hasCameraPermission by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
-                PackageManager.PERMISSION_GRANTED
-        )
-    }
-    var pendingSystemCameraCapture by remember { mutableStateOf(false) }
     var pendingCaptureUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingCaptureFile by remember { mutableStateOf<File?>(null) }
 
     val systemCameraCaptureLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
     ) { success ->
         val capturedUri = pendingCaptureUri
         if (success && capturedUri != null) {
-            showScannerSheet = false
+            pendingCaptureUri = null
+            pendingCaptureFile = null
             onDecodeQrFromImage(capturedUri)
+        } else {
+            runCatching { pendingCaptureFile?.delete() }
+            pendingCaptureUri = null
+            pendingCaptureFile = null
         }
     }
 
     fun launchSystemCameraCapture() {
-        val outFile = File(context.cacheDir, "qr_capture_${System.currentTimeMillis()}.jpg")
+        val camDir = File(context.cacheDir, "cam_photos").apply { if (!exists()) mkdirs() }
+        val outFile = File(camDir, "qr_capture_${System.currentTimeMillis()}.jpg")
         val uri = runCatching {
             FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
-        }.getOrNull() ?: return
+        }.getOrNull()
+        if (uri == null) {
+            onNotify(cameraUnavailableMsg)
+            return
+        }
+        pendingCaptureFile = outFile
         pendingCaptureUri = uri
+        AppIconManager.suppressNextFlush()
         runCatching {
             systemCameraCaptureLauncher.launch(uri)
-        }
-    }
-
-    val cameraPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        hasCameraPermission = granted
-        if (granted && pendingSystemCameraCapture) {
-            pendingSystemCameraCapture = false
-            launchSystemCameraCapture()
-        } else {
-            pendingSystemCameraCapture = false
+        }.onFailure {
+            runCatching { outFile.delete() }
+            pendingCaptureFile = null
+            pendingCaptureUri = null
+            onNotify(cameraUnavailableMsg)
         }
     }
 
@@ -319,38 +294,7 @@ fun ConnectScreen(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            showScannerSheet = false
             onDecodeQrFromImage(uri)
-        }
-    }
-
-    fun openFallbackScanner() {
-        showScannerSheet = true
-        if (!hasCameraPermission) {
-            pendingSystemCameraCapture = false
-            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-        }
-    }
-
-    fun launchNativeQrScanner() {
-        val options = GmsBarcodeScannerOptions.Builder()
-            .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
-            .enableAutoZoom()
-            .build()
-        try {
-            GmsBarcodeScanning.getClient(context, options)
-                .startScan()
-                .addOnSuccessListener { barcode ->
-                    val raw = barcode.rawValue?.trim()
-                    if (!raw.isNullOrBlank()) {
-                        onConnectQrRaw(raw)
-                    }
-                }
-                .addOnFailureListener {
-                    openFallbackScanner()
-                }
-        } catch (_: Throwable) {
-            openFallbackScanner()
         }
     }
 
@@ -538,7 +482,7 @@ fun ConnectScreen(
             }
 
             OutlinedButton(
-                onClick = { launchNativeQrScanner() },
+                onClick = { launchSystemCameraCapture() },
                 shape = RoundedCornerShape(14.dp),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 contentPadding = PaddingValues(horizontal = 12.dp),
@@ -565,6 +509,7 @@ fun ConnectScreen(
 
             OutlinedButton(
                 onClick = {
+                    AppIconManager.suppressNextFlush()
                     qrGalleryPicker.launch(
                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                     )
@@ -961,223 +906,6 @@ fun ConnectScreen(
             onDismiss = { showFullscreenQr = false }
         )
     }
-
-    if (showScannerSheet) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = { showScannerSheet = false },
-            sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = stringResource(R.string.scan_qr_tab),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                if (hasCameraPermission) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(270.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(Color.Black)
-                    ) {
-                        CameraQrScannerPreview(
-                            onQrDetected = { raw ->
-                                showScannerSheet = false
-                                onConnectQrRaw(raw)
-                            }
-                        )
-                    }
-                } else {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(18.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.CameraAlt,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(34.dp)
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = stringResource(R.string.camera_permission_msg),
-                                style = MaterialTheme.typography.bodyMedium,
-                                textAlign = TextAlign.Center
-                            )
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Button(
-                                onClick = {
-                                    pendingSystemCameraCapture = false
-                                    cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                                },
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.allow_camera_btn),
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = {
-                            if (hasCameraPermission) {
-                                launchSystemCameraCapture()
-                            } else {
-                                pendingSystemCameraCapture = true
-                                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                            }
-                        },
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        contentPadding = PaddingValues(horizontal = 10.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag("qr_use_system_camera_button")
-                    ) {
-                        Icon(Icons.Filled.CameraAlt, contentDescription = null, modifier = Modifier.size(17.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = stringResource(R.string.connect_use_system_camera_btn),
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    OutlinedButton(
-                        onClick = {
-                            qrGalleryPicker.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                        },
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        contentPadding = PaddingValues(horizontal = 10.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag("qr_pick_from_gallery_button")
-                    ) {
-                        Icon(Icons.Filled.ImageSearch, contentDescription = null, modifier = Modifier.size(17.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = stringResource(R.string.connect_qr_gallery_btn),
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                OutlinedTextField(
-                    value = pastedInviteText,
-                    onValueChange = { pastedInviteText = it },
-                    label = { Text(stringResource(R.string.paste_qr_label)) },
-                    placeholder = { Text(stringResource(R.string.paste_qr_hint)) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("qr_paste_input")
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = {
-                            val clipText = clipboard.primaryClip
-                                ?.takeIf { it.itemCount > 0 }
-                                ?.getItemAt(0)
-                                ?.coerceToText(context)
-                                ?.toString()
-                                ?.trim()
-                                .orEmpty()
-                            if (clipText.isBlank()) {
-                                onNotify(emptyClipboardMsg)
-                            } else {
-                                pastedInviteText = clipText
-                            }
-                        },
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        contentPadding = PaddingValues(horizontal = 10.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(46.dp)
-                            .testTag("qr_paste_clipboard_button")
-                    ) {
-                        Icon(Icons.Filled.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = stringResource(R.string.paste_btn),
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-
-                    Button(
-                        onClick = {
-                            showScannerSheet = false
-                            onConnectQrRaw(pastedInviteText.trim())
-                        },
-                        enabled = pastedInviteText.isNotBlank(),
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(46.dp)
-                            .testTag("qr_connect_pasted_button")
-                    ) {
-                        Icon(Icons.Filled.Link, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = stringResource(R.string.connect_btn),
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(20.dp))
-            }
-        }
-    }
 }
 
 @Composable
@@ -1375,89 +1103,4 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
-}
-
-@Composable
-private fun CameraQrScannerPreview(onQrDetected: (String) -> Unit) {
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    var alreadyEmitted by remember { mutableStateOf(false) }
-    var isDisposed by remember { mutableStateOf(false) }
-    var torchEnabled by remember { mutableStateOf(false) }
-
-    val cameraController = remember(context) {
-        LifecycleCameraController(context).apply {
-            cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
-            setEnabledUseCases(CameraController.IMAGE_ANALYSIS)
-        }
-    }
-
-    val barcodeScanner = remember {
-        val options = BarcodeScannerOptions.Builder()
-            .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
-            .build()
-        BarcodeScanning.getClient(options)
-    }
-
-    LaunchedEffect(torchEnabled) {
-        runCatching { cameraController.enableTorch(torchEnabled) }
-    }
-
-    DisposableEffect(lifecycleOwner, cameraController) {
-        val executor = ContextCompat.getMainExecutor(context)
-        cameraController.setImageAnalysisAnalyzer(
-            executor,
-            MlKitAnalyzer(
-                listOf(barcodeScanner),
-                CameraController.COORDINATE_SYSTEM_VIEW_REFERENCED,
-                executor
-            ) { result ->
-                if (alreadyEmitted || isDisposed || lifecycleOwner.lifecycle.currentState == Lifecycle.State.DESTROYED) {
-                    return@MlKitAnalyzer
-                }
-                val barcodes = result?.getValue(barcodeScanner).orEmpty()
-                val raw = barcodes.firstOrNull { !it.rawValue.isNullOrBlank() }?.rawValue?.trim()
-                if (!raw.isNullOrBlank()) {
-                    alreadyEmitted = true
-                    onQrDetected(raw)
-                }
-            }
-        )
-        runCatching { cameraController.bindToLifecycle(lifecycleOwner) }
-
-        onDispose {
-            isDisposed = true
-            runCatching { cameraController.enableTorch(false) }
-            runCatching { cameraController.clearImageAnalysisAnalyzer() }
-            runCatching { cameraController.unbind() }
-            runCatching { barcodeScanner.close() }
-        }
-    }
-
-    Box(modifier = Modifier.fillMaxSize()) {
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { ctx ->
-                PreviewView(ctx).apply {
-                    implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-                    controller = cameraController
-                }
-            }
-        )
-
-        IconButton(
-            onClick = { torchEnabled = !torchEnabled },
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(10.dp)
-                .minimumInteractiveComponentSize()
-                .background(Color.Black.copy(alpha = 0.55f), CircleShape)
-        ) {
-            Icon(
-                imageVector = if (torchEnabled) Icons.Filled.FlashOn else Icons.Filled.FlashOff,
-                contentDescription = stringResource(R.string.connect_scanner_torch_cd),
-                tint = if (torchEnabled) WarningAmber else Color.White
-            )
-        }
-    }
 }

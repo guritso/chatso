@@ -85,6 +85,7 @@ import com.example.data.ThemePalette
 import com.example.network.ChatsoConnectionService
 import com.example.network.ChatsoNotificationHelper
 import com.example.network.ChatsoSharingShortcuts
+import com.example.network.DeepLinkParser
 import com.example.network.NetworkUtils
 import com.example.network.RawShareRequest
 import com.example.network.ShareIntentParser
@@ -107,6 +108,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 class MainActivity : ComponentActivity() {
     private val pendingNotificationPeerId = MutableStateFlow<String?>(null)
     private val pendingShareRequest = MutableStateFlow<RawShareRequest?>(null)
+    private val pendingDeepLinkUri = MutableStateFlow<String?>(null)
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(LocaleHelper.wrapContext(newBase))
@@ -121,14 +123,21 @@ class MainActivity : ComponentActivity() {
             pendingShareRequest.value = req
             ShareIntentParser.markConsumed(intent)
         }
+        DeepLinkParser.parseChatsoUri(intent)?.let { uri ->
+            pendingDeepLinkUri.value = uri
+            DeepLinkParser.markConsumed(intent)
+        }
         setContent {
             val peerIdToOpen by pendingNotificationPeerId.collectAsStateWithLifecycle()
             val shareRequest by pendingShareRequest.collectAsStateWithLifecycle()
+            val deepLinkUri by pendingDeepLinkUri.collectAsStateWithLifecycle()
             ChatsoRootApp(
                 notificationPeerId = peerIdToOpen,
                 onConsumedNotificationPeer = { pendingNotificationPeerId.value = null },
                 shareRequest = shareRequest,
-                onConsumedShareRequest = { pendingShareRequest.value = null }
+                onConsumedShareRequest = { pendingShareRequest.value = null },
+                deepLinkUri = deepLinkUri,
+                onConsumedDeepLink = { pendingDeepLinkUri.value = null }
             )
         }
     }
@@ -143,6 +152,10 @@ class MainActivity : ComponentActivity() {
         ShareIntentParser.parse(intent)?.let { req ->
             pendingShareRequest.value = req
             ShareIntentParser.markConsumed(intent)
+        }
+        DeepLinkParser.parseChatsoUri(intent)?.let { uri ->
+            pendingDeepLinkUri.value = uri
+            DeepLinkParser.markConsumed(intent)
         }
     }
 
@@ -174,7 +187,9 @@ fun ChatsoRootApp(
     notificationPeerId: String? = null,
     onConsumedNotificationPeer: () -> Unit = {},
     shareRequest: RawShareRequest? = null,
-    onConsumedShareRequest: () -> Unit = {}
+    onConsumedShareRequest: () -> Unit = {},
+    deepLinkUri: String? = null,
+    onConsumedDeepLink: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val identity by viewModel.identityState.collectAsStateWithLifecycle()
@@ -233,6 +248,17 @@ fun ChatsoRootApp(
         }
     }
 
+    LaunchedEffect(deepLinkUri, identity?.isInitialized) {
+        val uri = deepLinkUri ?: return@LaunchedEffect
+        if (identity?.isInitialized == true) {
+            viewModel.dismissPendingShare()
+            viewModel.closeConversation()
+            viewModel.selectTab(HomeTab.CONNECT)
+            viewModel.connectFromQrString(uri)
+            onConsumedDeepLink()
+        }
+    }
+
     val activePalette = identity?.themePalette ?: ThemePalette.PURPLE
     val themeAdvanced = identity?.themeAdvanced ?: false
 
@@ -268,9 +294,15 @@ fun ChatsoRootApp(
             }
         } else if (!currentIdentity.isInitialized) {
             val onboardingPendingText = stringResource(R.string.share_onboarding_pending)
+            val deepLinkPendingText = stringResource(R.string.deep_link_onboarding_pending)
             LaunchedEffect(pendingShare?.id) {
                 if (pendingShare != null) {
                     viewModel.postMessage(onboardingPendingText)
+                }
+            }
+            LaunchedEffect(deepLinkUri) {
+                if (!deepLinkUri.isNullOrBlank()) {
+                    viewModel.postMessage(deepLinkPendingText)
                 }
             }
             val isCreatingIdentity by viewModel.isCreatingIdentity.collectAsStateWithLifecycle()

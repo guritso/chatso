@@ -457,7 +457,7 @@ private data class OpenSourceCredit(
 private val chatsoOpenSourceCredits = listOf(
     OpenSourceCredit("AndroidX Media3 (ExoPlayer & Transformer)", "The Android Open Source Project", "Apache License 2.0"),
     OpenSourceCredit("Jetpack Compose & Material 3", "The Android Open Source Project", "Apache License 2.0"),
-    OpenSourceCredit("AndroidX Room & CameraX", "The Android Open Source Project", "Apache License 2.0"),
+    OpenSourceCredit("AndroidX Room", "The Android Open Source Project", "Apache License 2.0"),
     OpenSourceCredit("Coil Compose & GIF", "Coil Contributors", "Apache License 2.0"),
     OpenSourceCredit("ZXing Core", "ZXing Authors", "Apache License 2.0"),
     OpenSourceCredit("Kotlin Coroutines", "JetBrains", "Apache License 2.0"),

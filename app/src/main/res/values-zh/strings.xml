@@ -328,6 +328,7 @@
     <string name="share_load_failed">无法读取分享内容。</string>
     <string name="share_change_contact_btn">更换联系人</string>
     <string name="share_onboarding_pending">请先创建个人资料以发送分享的内容。</string>
+    <string name="deep_link_onboarding_pending">请先创建个人资料以打开邀请链接。</string>
 
     <string name="stickers_tab_all">全部</string>
     <string name="stickers_tab_favorites">收藏</string>

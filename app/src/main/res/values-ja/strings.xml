@@ -328,6 +328,7 @@
     <string name="share_load_failed">共有コンテンツを読み込めませんでした。</string>
     <string name="share_change_contact_btn">別の相手を選ぶ</string>
     <string name="share_onboarding_pending">共有した内容を送信するにはプロフィールを作成してください。</string>
+    <string name="deep_link_onboarding_pending">招待リンクを開くにはプロフィールを作成してください。</string>
 
     <string name="stickers_tab_all">すべて</string>
     <string name="stickers_tab_favorites">お気に入り</string>

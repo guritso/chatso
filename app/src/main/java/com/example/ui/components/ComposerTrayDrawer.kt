@@ -1,7 +1,5 @@
 package com.example.ui.components
 
-import android.Manifest
-import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -80,7 +78,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import coil.compose.AsyncImage
 import com.example.R
@@ -749,7 +746,6 @@ fun AttachmentsMenuTray(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val cameraDeniedMsg = stringResource(R.string.msg_camera_denied)
     val cameraUnavailableMsg = stringResource(R.string.msg_camera_unavailable)
 
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
@@ -795,16 +791,6 @@ fun AttachmentsMenuTray(
             pendingCameraFile = null
             pendingCameraUri = null
             onNotify(cameraUnavailableMsg)
-        }
-    }
-
-    val cameraPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) {
-            launchSystemCamera()
-        } else {
-            onNotify(cameraDeniedMsg)
         }
     }
 
@@ -858,15 +844,7 @@ fun AttachmentsMenuTray(
                         label = stringResource(R.string.tab_camera),
                         icon = Icons.Filled.CameraAlt,
                         onClick = {
-                            val hasCam = ContextCompat.checkSelfPermission(
-                                context,
-                                Manifest.permission.CAMERA
-                            ) == PackageManager.PERMISSION_GRANTED
-                            if (hasCam) {
-                                launchSystemCamera()
-                            } else {
-                                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                            }
+                            launchSystemCamera()
                         },
                         modifier = Modifier
                             .weight(1f)

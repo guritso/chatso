@@ -340,6 +340,7 @@
     <string name="share_load_failed">Não foi possível ler o conteúdo compartilhado.</string>
     <string name="share_change_contact_btn">Trocar contato</string>
     <string name="share_onboarding_pending">Conclua a criação do seu perfil para enviar o conteúdo compartilhado.</string>
+    <string name="deep_link_onboarding_pending">Conclua a criação do seu perfil para abrir o link de convite.</string>
 
     <string name="stickers_tab_all">Todas</string>
     <string name="stickers_tab_favorites">Favoritas</string>
