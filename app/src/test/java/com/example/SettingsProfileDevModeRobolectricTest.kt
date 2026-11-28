@@ -97,43 +97,46 @@ class SettingsProfileDevModeRobolectricTest {
             }
         }
 
-        // Settings screen does NOT contain profile username input
+        // Settings root does NOT contain profile username input
         assertTrue(
             composeTestRule.onAllNodes(hasTestTag("profile_username_input")).fetchSemanticsNodes().isEmpty()
         )
 
-        // Theme Auto/Light/Dark are visible initially, while palette & full theme are collapsed
-        composeTestRule.onNodeWithTag("settings_theme_system").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithTag("settings_theme_light").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("settings_theme_dark").assertIsDisplayed()
+        // Sub-screens start closed from root
         assertTrue(
             composeTestRule.onAllNodes(hasTestTag("settings_palette_purple")).fetchSemanticsNodes().isEmpty()
         )
-        composeTestRule.onNodeWithTag("settings_theme_expand_button").performScrollTo().performClick()
-        composeTestRule.onNodeWithTag("settings_palette_purple").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithTag("settings_theme_advanced_switch").performScrollTo().assertIsDisplayed()
-
-        // Language options are collapsed initially and visible after expanding
         assertTrue(
             composeTestRule.onAllNodes(hasTestTag("settings_lang_pt")).fetchSemanticsNodes().isEmpty()
         )
-        composeTestRule.onNodeWithTag("settings_language_expand_button").performScrollTo().performClick()
-        composeTestRule.onNodeWithTag("settings_lang_pt").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithTag("settings_lang_zh").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithTag("settings_lang_ja").performScrollTo().assertIsDisplayed()
-
-        // Network & Port + Bridge mode are collapsed initially and visible after expanding
         assertTrue(
             composeTestRule.onAllNodes(hasTestTag("settings_bridge_switch")).fetchSemanticsNodes().isEmpty()
         )
-        assertTrue(
-            composeTestRule.onAllNodes(hasTestTag("settings_port_input")).fetchSemanticsNodes().isEmpty()
-        )
-        composeTestRule.onNodeWithTag("settings_network_expand_button").performScrollTo().performClick()
+
+        // Appearance sub-screen holds theme Auto/Light/Dark, palette swatches, and full theme switch
+        composeTestRule.onNodeWithTag("settings_nav_appearance").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("settings_theme_system").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_theme_light").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_theme_dark").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_palette_purple").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_theme_advanced_switch").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_subscreen_back").performClick()
+
+        // Language sub-screen lists all language options
+        composeTestRule.onNodeWithTag("settings_nav_language").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("settings_lang_pt").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_lang_zh").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_lang_ja").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_subscreen_back").performClick()
+
+        // Network sub-screen holds Bridge mode and TCP listen port
+        composeTestRule.onNodeWithTag("settings_nav_network").performScrollTo().performClick()
         composeTestRule.onNodeWithTag("settings_bridge_switch").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("settings_port_input").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_subscreen_back").performClick()
 
-        // Updates, About, Licenses, and discreet Developer Mode live inside one unified card
+        // About sub-screen holds Updates, About, Licenses, and discreet Developer Mode
+        composeTestRule.onNodeWithTag("settings_nav_about").performScrollTo().performClick()
         composeTestRule.onNodeWithTag("settings_about_section_card").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("settings_about_card").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("settings_updates_card").performScrollTo().assertIsDisplayed()

@@ -392,4 +392,79 @@
     <string name="msg_iroh_private_saved">URL do relay privado Iroh salva.</string>
     <string name="contact_iroh_id_label">Iroh Endpoint ID</string>
     <string name="contact_via_iroh">Relay P2P Iroh</string>
+
+    <!-- Redesign UI strings -->
+    <string name="onboarding_heading_name">Escolha um nome</string>
+    <string name="onboarding_intro_subtitle">Converse direto pela sua rede local, VPN ou relay P2P.</string>
+    <string name="onboarding_add_photo_optional">Adicionar foto (opcional)</string>
+    <string name="onboarding_username_hint">ex.: guritso</string>
+    <string name="onboarding_username_invalid">Use pelo menos uma letra ou número</string>
+    <string name="onboarding_helper_enter_name">Digite um nome para continuar</string>
+    <string name="onboarding_creating_keys">Criando suas chaves neste aparelho</string>
+    <string name="onboarding_create_btn">Criar identidade</string>
+    <string name="onboarding_creating_btn">Criando identidade…</string>
+
+    <string name="no_network_title">Sem rede</string>
+    <string name="no_network_body">Entre numa rede, VPN ou ative o relay Iroh.</string>
+    <string name="retry_btn">Tentar de novo</string>
+    <string name="new_chat_btn">Nova conversa</string>
+    <string name="chat_channel_encrypted_ready">Canal criptografado pronto</string>
+    <string name="chat_route_localhost">Localhost</string>
+    <string name="chat_route_iroh">Relay Iroh</string>
+    <string name="chat_status_connecting_short">Conectando…</string>
+    <string name="chat_status_offline_short">Offline</string>
+
+    <string name="chat_status_verified_suffix">verificado</string>
+    <string name="chat_status_unverified_suffix">não verificado</string>
+    <string name="msg_status_sending">enviando</string>
+    <string name="msg_status_sent">enviada</string>
+    <string name="msg_status_delivered">entregue</string>
+    <string name="msg_status_read">lida</string>
+    <string name="msg_status_failed">falhou</string>
+    <string name="msg_status_cancelled">cancelada</string>
+
+    <string name="contact_title">Contato</string>
+    <string name="contact_identity_verified">Identidade verificada</string>
+    <string name="contact_identity_unverified">Identidade não verificada</string>
+    <string name="contact_verify_compare_hint">Compare esta chave com a do seu contato por outro meio.</string>
+    <string name="contact_verify_key_btn">Verificar chave</string>
+    <string name="contact_copy_key_btn">Copiar chave</string>
+    <string name="contact_status_via_iroh">Online · via Relay Iroh</string>
+
+    <string name="connect_add_contact">Adicionar contato</string>
+    <string name="connect_smart_hint">IP, ID Iroh, ticket ou link</string>
+    <string name="connect_scan_qr_btn">Escanear QR</string>
+    <string name="connect_your_invite">Seu convite</string>
+    <string name="connect_switch_network">Trocar rede</string>
+    <string name="connect_copy_invite">Copiar convite</string>
+    <string name="connect_on_network">Na rede</string>
+    <string name="connect_no_visible_peers">Ninguém visível encontrado. Quem está invisível pode enviar um QR Code ou convite.</string>
+    <string name="connect_scan_again_btn">Buscar de novo</string>
+    <string name="connect_smart_invalid">Informe um IP, ID Iroh, ticket ou link de convite.</string>
+
+    <string name="settings_edit_profile_btn">Editar perfil</string>
+    <string name="settings_public_key_peer_id">Sua chave pública (Peer ID)</string>
+    <string name="settings_discoverable_subtitle">Na rede local e VPN</string>
+    <string name="settings_block_unknown_subtitle">Só contatos salvos ou QR Code</string>
+    <string name="settings_background_title">Segundo plano</string>
+    <string name="settings_battery_warning_short">Otimização de bateria ativa: pode pausar mensagens</string>
+    <string name="settings_battery_ok_short">Otimização desativada · conexão estável</string>
+    <string name="settings_appearance_title">Aparência</string>
+    <string name="settings_network_title">Rede</string>
+    <string name="settings_addresses_header">Seus endereços (porta %1$d)</string>
+    <string name="settings_bridge_short_desc">Liga contatos de localhost e LAN/VPN por você</string>
+    <string name="settings_iroh_server_label">Servidor do relay</string>
+    <string name="settings_iroh_reconnect_full">Reconectar relay</string>
+    <string name="settings_wireguard_question">Usa WireGuard?</string>
+    <string name="settings_wireguard_short_desc">Com AllowedIPs = 0.0.0.0/0, exclua sua sub-rede local ou libere o chatso no bypass do túnel.</string>
+    <string name="settings_network_summary">Porta %1$d · Relay Iroh %2$s</string>
+    <string name="settings_iroh_off_short">desativado</string>
+    <string name="settings_iroh_online_short">online</string>
+    <string name="settings_iroh_error_short">erro</string>
+
+    <string name="open_qr_btn">Abrir</string>
+    <string name="connect_qr_gallery_btn">Da galeria</string>
+    <string name="connect_use_system_camera_btn">Usar câmera do celular</string>
+    <string name="connect_scanner_torch_cd">Alternar lanterna</string>
+    <string name="connect_qr_fullscreen_cd">QR Code em tela cheia</string>
 </resources>

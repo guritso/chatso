@@ -13,6 +13,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -149,7 +150,7 @@ fun ChatMessageBubbleItem(
     val bubbleColor = if (isOutgoing) {
         MaterialTheme.colorScheme.primaryContainer
     } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh
+        MaterialTheme.colorScheme.surfaceContainer
     }
     val contentColor = if (isOutgoing) {
         MaterialTheme.colorScheme.onPrimaryContainer
@@ -247,6 +248,11 @@ fun ChatMessageBubbleItem(
             Surface(
                 shape = effectiveSurfaceShape,
                 color = effectiveBubbleColor,
+                border = if (!isOutgoing && !(isSticker && isMediaCompleted)) {
+                    BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+                } else {
+                    null
+                },
                 modifier = Modifier
                     .widthIn(min = 68.dp, max = 276.dp)
                     .clip(effectiveSurfaceShape)
@@ -848,32 +854,31 @@ fun ChatMessageBubbleItem(
                                 )
                             }
 
-                            Text(
-                                text = formattedTimestamp,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = contentColor.copy(alpha = 0.68f)
-                            )
-
-                            if (isOutgoing) {
-                                val statusIcon = when (message.status) {
-                                    DeliveryStatus.SENDING.name -> Icons.Filled.Schedule
-                                    DeliveryStatus.SENT.name -> Icons.Filled.Check
-                                    DeliveryStatus.DELIVERED.name,
-                                    DeliveryStatus.READ.name -> Icons.Filled.DoneAll
-                                    else -> Icons.Filled.ErrorOutline
+                            val statusLabel = if (isOutgoing) {
+                                when (message.status) {
+                                    DeliveryStatus.SENDING.name -> stringResource(R.string.msg_status_sending)
+                                    DeliveryStatus.SENT.name -> stringResource(R.string.msg_status_sent)
+                                    DeliveryStatus.DELIVERED.name -> stringResource(R.string.msg_status_delivered)
+                                    DeliveryStatus.READ.name -> stringResource(R.string.msg_status_read)
+                                    DeliveryStatus.CANCELLED.name -> stringResource(R.string.msg_status_cancelled)
+                                    else -> stringResource(R.string.msg_status_failed)
                                 }
-                                val iconTint = when (message.status) {
-                                    DeliveryStatus.READ.name -> MaterialTheme.colorScheme.primary
-                                    DeliveryStatus.FAILED.name -> DangerCoral
-                                    else -> contentColor.copy(alpha = 0.7f)
-                                }
-                                Icon(
-                                    imageVector = statusIcon,
-                                    contentDescription = message.status,
-                                    tint = iconTint,
-                                    modifier = Modifier.size(13.dp)
-                                )
+                            } else {
+                                null
                             }
+                            Text(
+                                text = if (statusLabel != null) {
+                                    "$formattedTimestamp · $statusLabel"
+                                } else {
+                                    formattedTimestamp
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = when {
+                                    isOutgoing && message.status == DeliveryStatus.FAILED.name -> DangerCoral
+                                    isOutgoing && message.status == DeliveryStatus.READ.name -> contentColor.copy(alpha = 0.85f)
+                                    else -> contentColor.copy(alpha = 0.68f)
+                                }
+                            )
                         }
                     }
                 }

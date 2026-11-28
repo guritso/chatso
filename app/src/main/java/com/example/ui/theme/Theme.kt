@@ -42,24 +42,24 @@ fun buildChatsoColorScheme(
             SurfaceVariantDark
         }
         val surfaceLow = if (advanced) {
-            lerp(Color(0xFF202430), tintSource, 0.48f)
+            lerp(Color(0xFF1B1F28), tintSource, 0.48f)
         } else {
-            Color(0xFF202430)
+            Color(0xFF1B1F28)
         }
         val surfaceContainer = if (advanced) {
-            lerp(Color(0xFF262B3A), tintSource, 0.58f)
+            lerp(Color(0xFF212632), tintSource, 0.58f)
         } else {
-            Color(0xFF262B3A)
+            Color(0xFF212632)
         }
         val surfaceHigh = if (advanced) {
-            lerp(Color(0xFF2E3446), tintSource, 0.68f)
+            lerp(Color(0xFF272D3B), tintSource, 0.68f)
         } else {
-            Color(0xFF2E3446)
+            Color(0xFF272D3B)
         }
         val surfaceHighest = if (advanced) {
-            lerp(Color(0xFF363D52), tintSource, 0.78f)
+            lerp(Color(0xFF2F3646), tintSource, 0.78f)
         } else {
-            Color(0xFF363D52)
+            Color(0xFF2F3646)
         }
         val secondary = if (advanced) {
             lerp(SlateSecondaryDark, accent.primary, 0.58f)

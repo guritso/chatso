@@ -539,11 +539,11 @@ class IrohRelayRobolectricTest {
             }
         }
 
-        // Network section starts collapsed
+        // Network sub-screen starts closed from Settings root
         assertTrue(
             composeTestRule.onAllNodes(hasTestTag("settings_iroh_mode_public")).fetchSemanticsNodes().isEmpty()
         )
-        composeTestRule.onNodeWithTag("settings_network_expand_button").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("settings_nav_network").performScrollTo().performClick()
         composeTestRule.onNodeWithTag("settings_iroh_mode_public").performScrollTo().assertIsDisplayed()
 
         // Select EU Central public relay server
@@ -613,15 +613,21 @@ class IrohRelayRobolectricTest {
             }
         }
 
-        // Open Iroh tab (index 2)
-        composeTestRule.onNodeWithTag("connect_mode_2").performClick()
         composeTestRule.onNodeWithTag("connect_iroh_status_badge").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("connect_qr_gallery_quick_button").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("connect_qr_open_button").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("connect_qr_open_button").performClick()
+        composeTestRule.onNodeWithTag("connect_qr_fullscreen_image").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("connect_qr_fullscreen_close").performClick()
+        assertTrue(
+            composeTestRule.onAllNodes(hasTestTag("connect_qr_fullscreen_image")).fetchSemanticsNodes().isEmpty()
+        )
         composeTestRule.onNodeWithTag("connect_iroh_local_id").performScrollTo().assertIsDisplayed()
 
-        composeTestRule.onNodeWithTag("connect_iroh_input").performScrollTo().performTextInput(targetId)
+        composeTestRule.onNodeWithTag("connect_smart_input").performScrollTo().performTextInput(targetId)
         composeTestRule.onNodeWithTag("connect_iroh_relay_input").performScrollTo()
             .performTextInput("https://custom-relay.example.com")
-        composeTestRule.onNodeWithTag("connect_iroh_button").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("connect_smart_button").performScrollTo().performClick()
 
         assertEquals(targetId, submittedPeer)
         assertEquals("https://custom-relay.example.com", submittedRelay)

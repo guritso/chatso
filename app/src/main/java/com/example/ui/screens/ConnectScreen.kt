@@ -1,21 +1,33 @@
 package com.example.ui.screens
 
 import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.pm.PackageManager
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
+import android.os.Build
+import android.view.ViewGroup
+import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
-import androidx.camera.core.ImageAnalysis
-import androidx.camera.core.Preview
-import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.mlkit.vision.MlKitAnalyzer
+import androidx.camera.view.CameraController
+import androidx.camera.view.LifecycleCameraController
 import androidx.camera.view.PreviewView
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -25,43 +37,42 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.FlashOff
+import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.ImageSearch
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Link
-import androidx.compose.material.icons.filled.Public
-import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.QrCodeScanner
-import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -73,19 +84,26 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
@@ -100,10 +118,21 @@ import com.example.network.QrCodeHelper
 import com.example.ui.components.ChatsoAvatar
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.OnlineEmerald
-import com.example.ui.theme.StealthIndigo
 import com.example.ui.theme.WarningAmber
-import java.util.concurrent.Executors
+import com.google.mlkit.vision.barcode.BarcodeScannerOptions
+import com.google.mlkit.vision.barcode.BarcodeScanning
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+import java.io.File
 
+private data class InviteRouteOption(
+    val badge: String,
+    val ipAddress: String,
+    val isIrohOnly: Boolean
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ConnectScreen(
     identity: LocalIdentity,
@@ -115,6 +144,18 @@ fun ConnectScreen(
     irohStatus: IrohRelayStatus = IrohRelayStatus(),
     onConnectManualIp: (ip: String, port: String) -> Unit,
     onConnectIroh: (input: String, relayUrl: String) -> Unit = { _, _ -> },
+    onConnectSmart: (raw: String, relayUrl: String) -> Unit = { raw, relay ->
+        val trimmed = raw.trim()
+        if (trimmed.contains(':') &&
+            !trimmed.contains("://") &&
+            !trimmed.contains('@') &&
+            trimmed.substringBefore(':').any { it.isDigit() }
+        ) {
+            onConnectManualIp(trimmed.substringBefore(':'), trimmed.substringAfter(':'))
+        } else {
+            onConnectIroh(trimmed, relay)
+        }
+    },
     onConnectDiscoveredPeer: (DiscoveredPeer) -> Unit,
     onConnectQrRaw: (String) -> Unit,
     onDecodeQrFromImage: (Uri) -> Unit,
@@ -123,307 +164,34 @@ fun ConnectScreen(
     onToggleDiscoverable: (Boolean) -> Unit,
     onNotify: (String) -> Unit
 ) {
-    // Primary option is "On Network" (index 0)
-    var modeIndex by rememberSaveable { mutableIntStateOf(0) }
-    val modes = listOf(
-        stringResource(R.string.connect_lan_tab),
-        stringResource(R.string.connect_qr_tab),
-        stringResource(R.string.connect_iroh_tab),
-        stringResource(R.string.connect_manual_tab)
-    )
+    val context = LocalContext.current
+    val clipboard = rememberClipboard()
+    val copiedMsg = stringResource(R.string.msg_copied)
+    val emptyClipboardMsg = stringResource(R.string.msg_clipboard_empty)
 
-    // Auto-scan swiftly once when opening the default "On Network" tab
+    var smartInput by rememberSaveable { mutableStateOf("") }
+    var relayUrlInput by rememberSaveable { mutableStateOf("") }
+    var showScannerSheet by rememberSaveable { mutableStateOf(false) }
+    var showFullscreenQr by rememberSaveable { mutableStateOf(false) }
+    var pastedInviteText by rememberSaveable { mutableStateOf("") }
+    var selectedRouteIndex by rememberSaveable { mutableIntStateOf(0) }
+
     LaunchedEffect(Unit) {
         if (discoveredPeers.isEmpty() && !isScanning) {
             onScanNetwork()
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 12.dp, vertical = 12.dp)
-    ) {
-        Text(
-            text = stringResource(R.string.connect_title),
-            style = MaterialTheme.typography.headlineSmall,
-            color = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier.padding(horizontal = 4.dp)
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-            modes.forEachIndexed { index, label ->
-                SegmentedButton(
-                    selected = modeIndex == index,
-                    onClick = { modeIndex = index },
-                    shape = SegmentedButtonDefaults.itemShape(index = index, count = modes.size),
-                    modifier = Modifier.testTag("connect_mode_$index")
-                ) {
-                    Text(
-                        text = label,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        when (modeIndex) {
-            0 -> LanDiscoveryPane(
-                identity = identity,
-                discoveredPeers = discoveredPeers,
-                isScanning = isScanning,
-                isConnecting = isConnecting,
-                onScanNetwork = onScanNetwork,
-                onConnectPeer = onConnectDiscoveredPeer,
-                onToggleDiscoverable = onToggleDiscoverable
-            )
-            1 -> QrConnectPane(
-                identity = identity,
-                endpoints = endpoints,
-                boundPort = boundPort,
-                irohStatus = irohStatus,
-                onConnectQrRaw = onConnectQrRaw,
-                onDecodeQrFromImage = onDecodeQrFromImage,
-                onRotateQrToken = onRotateQrToken,
-                onNotify = onNotify
-            )
-            2 -> IrohRelayConnectPane(
-                identity = identity,
-                irohStatus = irohStatus,
-                isConnecting = isConnecting,
-                onConnectIroh = onConnectIroh,
-                onNotify = onNotify
-            )
-            3 -> ManualIpConnectPane(
-                endpoints = endpoints,
-                boundPort = boundPort,
-                isConnecting = isConnecting,
-                onConnectManualIp = onConnectManualIp,
-                onNotify = onNotify
-            )
-        }
+    val trimmedInput = smartInput.trim()
+    val looksLikeIrohInput = remember(trimmedInput) {
+        trimmedInput.startsWith("iroh://", ignoreCase = true) ||
+            trimmedInput.contains('@') ||
+            IrohRelayUrlUtils.looksLikeIrohEndpointId(trimmedInput) ||
+            (trimmedInput.length >= 20 &&
+                !trimmedInput.startsWith("chatso://", ignoreCase = true) &&
+                !trimmedInput.contains('.') &&
+                !trimmedInput.contains(':'))
     }
-}
-
-@Composable
-private fun LanDiscoveryPane(
-    identity: LocalIdentity,
-    discoveredPeers: List<DiscoveredPeer>,
-    isScanning: Boolean,
-    isConnecting: Boolean,
-    onScanNetwork: () -> Unit,
-    onConnectPeer: (DiscoveredPeer) -> Unit,
-    onToggleDiscoverable: (Boolean) -> Unit
-) {
-    Column(modifier = Modifier.fillMaxSize()) {
-        Card(
-            shape = MaterialTheme.shapes.medium,
-            colors = CardDefaults.cardColors(
-                containerColor = if (identity.isDiscoverable) {
-                    MaterialTheme.colorScheme.surfaceContainerLow
-                } else {
-                    StealthIndigo.copy(alpha = 0.12f)
-                }
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { onToggleDiscoverable(!identity.isDiscoverable) }
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = if (identity.isDiscoverable) {
-                        Icons.Filled.Visibility
-                    } else {
-                        Icons.Filled.VisibilityOff
-                    },
-                    contentDescription = null,
-                    tint = if (identity.isDiscoverable) OnlineEmerald else StealthIndigo,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                    text = if (identity.isDiscoverable) {
-                        stringResource(R.string.discoverable_on_desc)
-                    } else {
-                        stringResource(R.string.discoverable_off_desc)
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        Button(
-            onClick = onScanNetwork,
-            enabled = !isScanning,
-            shape = MaterialTheme.shapes.medium,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .testTag("connect_scan_network_button")
-        ) {
-            if (isScanning) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
-                    color = MaterialTheme.colorScheme.onPrimary
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = stringResource(R.string.scanning_network),
-                    maxLines = 1,
-                    softWrap = false
-                )
-            } else {
-                Icon(imageVector = Icons.Filled.Radar, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = stringResource(R.string.scan_network_btn),
-                    maxLines = 1,
-                    softWrap = false
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        Surface(
-            shape = MaterialTheme.shapes.medium,
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("connect_wireguard_vpn_note")
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.Top
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Info,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .padding(top = 2.dp)
-                        .size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = stringResource(R.string.wireguard_vpn_note_title),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = stringResource(R.string.wireguard_vpn_note_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        if (discoveredPeers.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(20.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = stringResource(R.string.no_peers_found),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
-                )
-            }
-        } else {
-            LazyColumn(
-                contentPadding = PaddingValues(vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                items(discoveredPeers, key = { it.peerId }) { peer ->
-                    Card(
-                        shape = MaterialTheme.shapes.medium,
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            ChatsoAvatar(name = peer.username, avatarModel = null, size = 42.dp)
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = peer.username,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "${peer.ipAddress}:${peer.port} · ${peer.source}",
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Button(
-                                onClick = { onConnectPeer(peer) },
-                                enabled = !isConnecting,
-                                shape = MaterialTheme.shapes.small,
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.connect_btn),
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun QrConnectPane(
-    identity: LocalIdentity,
-    endpoints: List<NetworkEndpointInfo>,
-    boundPort: Int,
-    irohStatus: IrohRelayStatus,
-    onConnectQrRaw: (String) -> Unit,
-    onDecodeQrFromImage: (Uri) -> Unit,
-    onRotateQrToken: () -> Unit,
-    onNotify: (String) -> Unit
-) {
-    val context = LocalContext.current
-    val clipboard = rememberClipboard()
-    var showScanner by rememberSaveable { mutableStateOf(false) }
-    var pastedInviteText by rememberSaveable { mutableStateOf("") }
-    var selectedIpIndex by rememberSaveable { mutableIntStateOf(0) }
 
     val localIrohId = if (irohStatus.mode != IrohRelayMode.DISABLED) {
         irohStatus.endpointId.ifBlank { identity.irohEndpointId }
@@ -435,14 +203,42 @@ private fun QrConnectPane(
     } else {
         ""
     }
-    val irohOnlySelected = selectedIpIndex == -1 && localIrohId.isNotBlank()
-    val activeIp = if (irohOnlySelected) {
-        ""
-    } else {
-        endpoints.getOrNull(selectedIpIndex)?.ipAddress
-            ?: endpoints.firstOrNull()?.ipAddress
-            ?: if (localIrohId.isNotBlank()) "" else "127.0.0.1"
+
+    val irohChipLabel = stringResource(R.string.iroh_qr_chip)
+    val routeOptions = remember(endpoints, localIrohId, irohChipLabel) {
+        buildList {
+            endpoints.forEach { ep ->
+                add(
+                    InviteRouteOption(
+                        badge = ep.kind.badge,
+                        ipAddress = ep.ipAddress,
+                        isIrohOnly = false
+                    )
+                )
+            }
+            if (localIrohId.isNotBlank()) {
+                add(
+                    InviteRouteOption(
+                        badge = irohChipLabel,
+                        ipAddress = "",
+                        isIrohOnly = true
+                    )
+                )
+            }
+            if (isEmpty()) {
+                add(
+                    InviteRouteOption(
+                        badge = "Localhost",
+                        ipAddress = "127.0.0.1",
+                        isIrohOnly = false
+                    )
+                )
+            }
+        }
     }
+    val safeRouteIndex = selectedRouteIndex.coerceIn(0, (routeOptions.size - 1).coerceAtLeast(0))
+    val activeRoute = routeOptions[safeRouteIndex]
+    val activeIp = activeRoute.ipAddress
 
     val inviteUri = remember(
         activeIp,
@@ -469,519 +265,96 @@ private fun QrConnectPane(
     val qrBitmap = remember(inviteUri) {
         QrCodeHelper.generateQrBitmap(inviteUri, 640)
     }
+    val blurredPreviewBitmap = remember(qrBitmap) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            qrBitmap
+        } else {
+            qrBitmap?.let(QrCodeHelper::softBlurBitmap)
+        }
+    }
 
-    val copiedMsg = stringResource(R.string.msg_copied)
     var hasCameraPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
                 PackageManager.PERMISSION_GRANTED
         )
     }
+    var pendingSystemCameraCapture by remember { mutableStateOf(false) }
+    var pendingCaptureUri by remember { mutableStateOf<Uri?>(null) }
+
+    val systemCameraCaptureLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success ->
+        val capturedUri = pendingCaptureUri
+        if (success && capturedUri != null) {
+            showScannerSheet = false
+            onDecodeQrFromImage(capturedUri)
+        }
+    }
+
+    fun launchSystemCameraCapture() {
+        val outFile = File(context.cacheDir, "qr_capture_${System.currentTimeMillis()}.jpg")
+        val uri = runCatching {
+            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
+        }.getOrNull() ?: return
+        pendingCaptureUri = uri
+        runCatching {
+            systemCameraCaptureLauncher.launch(uri)
+        }
+    }
+
     val cameraPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasCameraPermission = granted
+        if (granted && pendingSystemCameraCapture) {
+            pendingSystemCameraCapture = false
+            launchSystemCameraCapture()
+        } else {
+            pendingSystemCameraCapture = false
+        }
     }
 
     val qrGalleryPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
+            showScannerSheet = false
             onDecodeQrFromImage(uri)
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            FilterChip(
-                selected = !showScanner,
-                onClick = { showScanner = false },
-                leadingIcon = { Icon(Icons.Filled.QrCode2, contentDescription = null) },
-                label = {
-                    Text(
-                        text = stringResource(R.string.my_qr_tab),
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                },
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("qr_show_my_card_chip")
-            )
-            FilterChip(
-                selected = showScanner,
-                onClick = {
-                    showScanner = true
-                    if (!hasCameraPermission) {
-                        cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                    }
-                },
-                leadingIcon = { Icon(Icons.Filled.QrCodeScanner, contentDescription = null) },
-                label = {
-                    Text(
-                        text = stringResource(R.string.scan_qr_tab),
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                },
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("qr_open_scanner_chip")
-            )
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        if (!showScanner) {
-            Card(
-                shape = MaterialTheme.shapes.large,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = identity.username,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = if (activeIp.isNotBlank()) {
-                            "$activeIp:$boundPort"
-                        } else if (localIrohId.isNotBlank()) {
-                            IrohRelayUrlUtils.shortEndpointId(localIrohId)
-                        } else {
-                            "—"
-                        },
-                        fontFamily = JetBrainsMonoFontFamily,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-
-                    if (endpoints.size > 1 || (endpoints.isNotEmpty() && localIrohId.isNotBlank())) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            endpoints.take(2).forEachIndexed { idx, ep ->
-                                FilterChip(
-                                    selected = selectedIpIndex == idx,
-                                    onClick = { selectedIpIndex = idx },
-                                    label = {
-                                        Text(
-                                            text = ep.kind.badge,
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
-                                    }
-                                )
-                            }
-                            if (localIrohId.isNotBlank()) {
-                                FilterChip(
-                                    selected = irohOnlySelected,
-                                    onClick = { selectedIpIndex = -1 },
-                                    label = {
-                                        Text(
-                                            text = stringResource(R.string.iroh_qr_chip),
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
-                                    },
-                                    modifier = Modifier.testTag("qr_iroh_only_chip")
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    if (qrBitmap != null) {
-                        Box(
-                            modifier = Modifier
-                                .size(220.dp)
-                                .clip(MaterialTheme.shapes.medium)
-                                .background(Color.White)
-                                .padding(10.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Image(
-                                bitmap = qrBitmap.asImageBitmap(),
-                                contentDescription = stringResource(R.string.connect_qr_tab),
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                clipboard.copyText("Chatso", inviteUri)
-                                onNotify(copiedMsg)
-                            },
-                            shape = MaterialTheme.shapes.medium,
-                            contentPadding = PaddingValues(horizontal = 10.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.copy_btn),
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                        OutlinedButton(
-                            onClick = onRotateQrToken,
-                            shape = MaterialTheme.shapes.medium,
-                            contentPadding = PaddingValues(horizontal = 10.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.renew_btn),
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
-                }
-            }
-        } else {
-            Card(
-                shape = MaterialTheme.shapes.large,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    if (hasCameraPermission) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(250.dp)
-                                .clip(MaterialTheme.shapes.medium)
-                                .background(Color.Black)
-                        ) {
-                            CameraQrScannerPreview(
-                                onQrDetected = { raw ->
-                                    showScanner = false
-                                    onConnectQrRaw(raw)
-                                }
-                            )
-                        }
-                    } else {
-                        Icon(
-                            imageVector = Icons.Filled.CameraAlt,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(36.dp)
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = stringResource(R.string.camera_permission_msg),
-                            style = MaterialTheme.typography.bodyMedium,
-                            textAlign = TextAlign.Center
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Button(
-                            onClick = { cameraPermissionLauncher.launch(Manifest.permission.CAMERA) }
-                        ) {
-                            Text(
-                                text = stringResource(R.string.allow_camera_btn),
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    OutlinedButton(
-                        onClick = {
-                            qrGalleryPicker.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                        },
-                        shape = MaterialTheme.shapes.medium,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("qr_pick_from_gallery_button")
-                    ) {
-                        Icon(Icons.Filled.ImageSearch, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = stringResource(R.string.pick_qr_image_btn),
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    val emptyClipboardMsg = stringResource(R.string.msg_clipboard_empty)
-                    OutlinedTextField(
-                        value = pastedInviteText,
-                        onValueChange = { pastedInviteText = it },
-                        label = { Text(stringResource(R.string.paste_qr_label)) },
-                        placeholder = { Text(stringResource(R.string.paste_qr_hint)) },
-                        singleLine = true,
-                        shape = MaterialTheme.shapes.medium,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("qr_paste_input")
-                    )
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                val clipText = clipboard.primaryClip
-                                    ?.takeIf { it.itemCount > 0 }
-                                    ?.getItemAt(0)
-                                    ?.coerceToText(context)
-                                    ?.toString()
-                                    ?.trim()
-                                    .orEmpty()
-                                if (clipText.isBlank()) {
-                                    onNotify(emptyClipboardMsg)
-                                } else {
-                                    pastedInviteText = clipText
-                                }
-                            },
-                            shape = MaterialTheme.shapes.medium,
-                            contentPadding = PaddingValues(horizontal = 10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("qr_paste_clipboard_button")
-                        ) {
-                            Icon(Icons.Filled.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.paste_btn),
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-
-                        Button(
-                            onClick = {
-                                showScanner = false
-                                onConnectQrRaw(pastedInviteText.trim())
-                            },
-                            enabled = pastedInviteText.isNotBlank(),
-                            shape = MaterialTheme.shapes.medium,
-                            contentPadding = PaddingValues(horizontal = 10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("qr_connect_pasted_button")
-                        ) {
-                            Icon(Icons.Filled.Link, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.connect_btn),
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
-                }
-            }
+    fun openFallbackScanner() {
+        showScannerSheet = true
+        if (!hasCameraPermission) {
+            pendingSystemCameraCapture = false
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
         }
     }
-}
 
-@Composable
-private fun ManualIpConnectPane(
-    endpoints: List<NetworkEndpointInfo>,
-    boundPort: Int,
-    isConnecting: Boolean,
-    onConnectManualIp: (String, String) -> Unit,
-    onNotify: (String) -> Unit
-) {
-    val context = LocalContext.current
-    val clipboard = rememberClipboard()
-    var ipInput by rememberSaveable { mutableStateOf("") }
-    var portInput by rememberSaveable(boundPort) { mutableStateOf(boundPort.toString()) }
-    val copiedMsg = stringResource(R.string.msg_copied)
-    val preferredEp = endpoints.firstOrNull()
-    val preferredAddr = "${preferredEp?.ipAddress ?: "127.0.0.1"}:$boundPort"
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Card(
-            shape = MaterialTheme.shapes.large,
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-        ) {
-            Column(modifier = Modifier.padding(14.dp)) {
-                OutlinedTextField(
-                    value = ipInput,
-                    onValueChange = { ipInput = it.trim() },
-                    label = { Text(stringResource(R.string.ip_address_label)) },
-                    placeholder = { Text(stringResource(R.string.ip_address_hint)) },
-                    singleLine = true,
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("connect_ip_input")
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                OutlinedTextField(
-                    value = portInput,
-                    onValueChange = { portInput = it.filter { ch -> ch.isDigit() }.take(5) },
-                    label = { Text(stringResource(R.string.port_label)) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("connect_port_input")
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                AssistChip(
-                    onClick = {
-                        ipInput = "127.0.0.1"
-                        portInput = boundPort.toString()
-                    },
-                    label = {
-                        Text(
-                            text = stringResource(R.string.use_localhost_chip),
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    },
-                    modifier = Modifier.testTag("connect_fill_localhost_chip")
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Button(
-                    onClick = { onConnectManualIp(ipInput, portInput) },
-                    enabled = !isConnecting && ipInput.isNotBlank(),
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("connect_socket_button")
-                ) {
-                    if (isConnecting) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onPrimary
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = stringResource(R.string.connecting_btn),
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    } else {
-                        Icon(imageVector = Icons.Filled.Link, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = stringResource(R.string.connect_btn),
-                            maxLines = 1,
-                            softWrap = false
-                        )
+    fun launchNativeQrScanner() {
+        val options = GmsBarcodeScannerOptions.Builder()
+            .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+            .enableAutoZoom()
+            .build()
+        try {
+            GmsBarcodeScanning.getClient(context, options)
+                .startScan()
+                .addOnSuccessListener { barcode ->
+                    val raw = barcode.rawValue?.trim()
+                    if (!raw.isNullOrBlank()) {
+                        onConnectQrRaw(raw)
                     }
                 }
-            }
-        }
-
-        // Compact 1-line copyable IP address strip
-        Card(
-            shape = MaterialTheme.shapes.medium,
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text(
-                        text = stringResource(R.string.your_ip_label),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = preferredAddr,
-                        fontFamily = JetBrainsMonoFontFamily,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                .addOnFailureListener {
+                    openFallbackScanner()
                 }
-                IconButton(
-                    onClick = {
-                        clipboard.copyText("Chatso IP", preferredAddr)
-                        onNotify(copiedMsg)
-                    }
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.ContentCopy,
-                        contentDescription = stringResource(R.string.copy_btn)
-                    )
-                }
-            }
+        } catch (_: Throwable) {
+            openFallbackScanner()
         }
     }
-}
 
-@Composable
-private fun IrohRelayConnectPane(
-    identity: LocalIdentity,
-    irohStatus: IrohRelayStatus,
-    isConnecting: Boolean,
-    onConnectIroh: (input: String, relayUrl: String) -> Unit,
-    onNotify: (String) -> Unit
-) {
-    val context = LocalContext.current
-    val clipboard = rememberClipboard()
-    var peerInput by rememberSaveable { mutableStateOf("") }
-    var relayUrlInput by rememberSaveable { mutableStateOf("") }
-    val copiedMsg = stringResource(R.string.msg_copied)
-    val emptyClipboardMsg = stringResource(R.string.msg_clipboard_empty)
-
-    val localEndpointId = irohStatus.endpointId.ifBlank { identity.irohEndpointId }
-    val activeRelay = irohStatus.activeRelayUrl.ifBlank { irohStatus.configuredRelayUrl }
-    val (statusLabel, statusColor) = when (irohStatus.state) {
+    val (irohBadgeLabel, irohBadgeColor) = when (irohStatus.state) {
         IrohRelayState.ONLINE -> stringResource(R.string.iroh_status_online) to OnlineEmerald
         IrohRelayState.STARTING -> stringResource(R.string.iroh_status_starting) to WarningAmber
         IrohRelayState.ERROR -> stringResource(R.string.iroh_status_error) to MaterialTheme.colorScheme.error
@@ -991,154 +364,808 @@ private fun IrohRelayConnectPane(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
-        Card(
-            shape = MaterialTheme.shapes.large,
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        Text(
+            text = stringResource(R.string.connect_title),
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground
+        )
+
+        Spacer(modifier = Modifier.height(20.dp))
+
+        // Section 1: Add contact
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.padding(14.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+            Text(
+                text = stringResource(R.string.connect_add_contact),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+            if (irohStatus.mode != IrohRelayMode.DISABLED || looksLikeIrohInput) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = irohBadgeColor.copy(alpha = 0.14f),
+                    modifier = Modifier.testTag("connect_iroh_status_badge")
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Filled.Public,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = stringResource(R.string.iroh_title),
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                    }
-                    Surface(
-                        shape = MaterialTheme.shapes.small,
-                        color = statusColor.copy(alpha = 0.14f),
-                        modifier = Modifier.testTag("connect_iroh_status_badge")
-                    ) {
-                        Text(
-                            text = statusLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = statusColor,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(6.dp))
-
-                Text(
-                    text = if (irohStatus.mode == IrohRelayMode.DISABLED) {
-                        stringResource(R.string.iroh_disabled_hint)
-                    } else {
-                        stringResource(R.string.iroh_connect_hint)
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (irohStatus.mode == IrohRelayMode.DISABLED) {
-                        MaterialTheme.colorScheme.error
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                )
-
-                if (irohStatus.state == IrohRelayState.ERROR && irohStatus.errorMessage.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = irohStatus.errorMessage,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
+                        text = "Iroh · $irohBadgeLabel",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = irohBadgeColor,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                     )
                 }
+            }
+        }
 
-                Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
-                OutlinedTextField(
-                    value = peerInput,
-                    onValueChange = { peerInput = it.trim() },
-                    label = { Text(stringResource(R.string.iroh_peer_id_label)) },
-                    placeholder = { Text(stringResource(R.string.iroh_peer_id_hint)) },
-                    singleLine = true,
-                    shape = MaterialTheme.shapes.medium,
-                    trailingIcon = {
-                        IconButton(
-                            onClick = {
-                                val clipText = clipboard.primaryClip
-                                    ?.takeIf { it.itemCount > 0 }
-                                    ?.getItemAt(0)
-                                    ?.coerceToText(context)
-                                    ?.toString()
-                                    ?.trim()
-                                    .orEmpty()
-                                if (clipText.isBlank()) {
-                                    onNotify(emptyClipboardMsg)
-                                } else {
-                                    peerInput = clipText
-                                }
-                            },
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("connect_iroh_paste_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.ContentPaste,
-                                contentDescription = stringResource(R.string.paste_btn)
-                            )
+        OutlinedTextField(
+            value = smartInput,
+            onValueChange = { smartInput = it.trim() },
+            placeholder = {
+                Text(
+                    text = stringResource(R.string.connect_smart_hint),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(14.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                focusedBorderColor = MaterialTheme.colorScheme.primary,
+                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+            ),
+            trailingIcon = {
+                IconButton(
+                    onClick = {
+                        val clipText = clipboard.primaryClip
+                            ?.takeIf { it.itemCount > 0 }
+                            ?.getItemAt(0)
+                            ?.coerceToText(context)
+                            ?.toString()
+                            ?.trim()
+                            .orEmpty()
+                        if (clipText.isBlank()) {
+                            onNotify(emptyClipboardMsg)
+                        } else {
+                            smartInput = clipText
                         }
                     },
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("connect_iroh_input")
-                )
+                        .minimumInteractiveComponentSize()
+                        .testTag("connect_smart_paste_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.ContentPaste,
+                        contentDescription = stringResource(R.string.paste_btn),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("connect_smart_input")
+        )
 
-                Spacer(modifier = Modifier.height(10.dp))
-
+        AnimatedVisibility(visible = looksLikeIrohInput || relayUrlInput.isNotBlank()) {
+            Column {
+                Spacer(modifier = Modifier.height(8.dp))
                 OutlinedTextField(
                     value = relayUrlInput,
                     onValueChange = { relayUrlInput = it.trim() },
+                    placeholder = {
+                        Text(
+                            text = stringResource(R.string.iroh_relay_optional_hint),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
                     label = { Text(stringResource(R.string.iroh_relay_optional_label)) },
-                    placeholder = { Text(stringResource(R.string.iroh_relay_optional_hint)) },
                     singleLine = true,
-                    shape = MaterialTheme.shapes.medium,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("connect_iroh_relay_input")
                 )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            val canConnect = !isConnecting && trimmedInput.isNotEmpty()
+            Button(
+                onClick = { onConnectSmart(trimmedInput, relayUrlInput.trim()) },
+                enabled = canConnect,
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                ),
+                border = if (!canConnect) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
+                contentPadding = PaddingValues(horizontal = 12.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .testTag("connect_smart_button")
+            ) {
+                if (isConnecting) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.connecting_btn),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                } else {
+                    Text(
+                        text = stringResource(R.string.connect_btn),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+
+            OutlinedButton(
+                onClick = { launchNativeQrScanner() },
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                contentPadding = PaddingValues(horizontal = 12.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .testTag("connect_scan_qr_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.QrCodeScanner,
+                    contentDescription = null,
+                    modifier = Modifier.size(17.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = stringResource(R.string.connect_scan_qr_btn),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+
+            OutlinedButton(
+                onClick = {
+                    qrGalleryPicker.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
+                },
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                contentPadding = PaddingValues(0.dp),
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("connect_qr_gallery_quick_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.ImageSearch,
+                    contentDescription = stringResource(R.string.pick_qr_image_btn),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(24.dp))
+
+        // Section 2: Your invite card matching PDF Page 10
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = stringResource(R.string.connect_your_invite),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+            TextButton(
+                onClick = onRotateQrToken,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                modifier = Modifier.testTag("connect_renew_qr_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Refresh,
+                    contentDescription = null,
+                    modifier = Modifier.size(15.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = stringResource(R.string.renew_btn),
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            tonalElevation = 0.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (qrBitmap != null) {
+                        Box(
+                            modifier = Modifier
+                                .size(116.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color.White)
+                                .clickable { showFullscreenQr = true }
+                                .testTag("connect_qr_open_button"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Image(
+                                bitmap = (blurredPreviewBitmap ?: qrBitmap).asImageBitmap(),
+                                contentDescription = stringResource(R.string.connect_qr_tab),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(7.dp)
+                                    .let { mod ->
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                            mod.blur(6.dp)
+                                        } else {
+                                            mod
+                                        }
+                                    }
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color(0xFF171A21).copy(alpha = 0.28f))
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = Color(0xFF171A21).copy(alpha = 0.88f),
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
+                                shadowElevation = 4.dp
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.OpenInFull,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text(
+                                        text = stringResource(R.string.open_qr_btn),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(14.dp))
+
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = activeRoute.badge,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = if (activeIp.isNotBlank()) {
+                                "$activeIp:$boundPort"
+                            } else if (localIrohId.isNotBlank()) {
+                                IrohRelayUrlUtils.shortEndpointId(localIrohId)
+                            } else {
+                                "—"
+                            },
+                            fontFamily = JetBrainsMonoFontFamily,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+
+                        if (routeOptions.size > 1) {
+                            OutlinedButton(
+                                onClick = {
+                                    selectedRouteIndex = (safeRouteIndex + 1) % routeOptions.size
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(36.dp)
+                                    .testTag("connect_switch_network_button")
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.connect_switch_network),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                clipboard.copyText("Chatso", inviteUri)
+                                onNotify(copiedMsg)
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(36.dp)
+                                .testTag("connect_copy_invite_button")
+                        ) {
+                            Text(
+                                text = stringResource(R.string.connect_copy_invite),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+
+                if (localIrohId.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable {
+                                val copyPayload = if (irohStatus.mode == IrohRelayMode.PRIVATE && localIrohRelay.isNotBlank()) {
+                                    "$localIrohId@$localIrohRelay"
+                                } else {
+                                    localIrohId
+                                }
+                                clipboard.copyText("Chatso Iroh ID", copyPayload)
+                                onNotify(copiedMsg)
+                            }
+                            .padding(vertical = 2.dp)
+                            .testTag("connect_iroh_local_id"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.iroh_your_id_label),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = localIrohId,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Filled.ContentCopy,
+                            contentDescription = stringResource(R.string.copy_btn),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(24.dp))
+
+        // Section 3: On network (mDNS + LAN sweep)
+        Text(
+            text = stringResource(R.string.connect_on_network),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground
+        )
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        if (discoveredPeers.isEmpty()) {
+            Text(
+                text = stringResource(R.string.connect_no_visible_peers),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 14.dp)
+            )
+        } else {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                tonalElevation = 0.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    discoveredPeers.forEachIndexed { index, peer ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            ChatsoAvatar(name = peer.username, avatarModel = null, size = 40.dp)
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = peer.username,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${peer.ipAddress}:${peer.port} · ${peer.source}",
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Button(
+                                onClick = { onConnectDiscoveredPeer(peer) },
+                                enabled = !isConnecting,
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                modifier = Modifier.height(36.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.connect_btn),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                        if (index < discoveredPeers.lastIndex) {
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
+                                modifier = Modifier.padding(horizontal = 14.dp)
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+        }
+
+        OutlinedButton(
+            onClick = onScanNetwork,
+            enabled = !isScanning,
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .testTag("connect_scan_network_button")
+        ) {
+            if (isScanning) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.scanning_network),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            } else {
+                Text(
+                    text = stringResource(R.string.connect_scan_again_btn),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+    }
+
+    if (showFullscreenQr && qrBitmap != null) {
+        FullscreenQrDialog(
+            username = identity.username,
+            routeBadge = activeRoute.badge,
+            routeAddress = when {
+                activeIp.isNotBlank() -> "$activeIp:$boundPort"
+                localIrohId.isNotBlank() -> IrohRelayUrlUtils.shortEndpointId(localIrohId)
+                else -> "—"
+            },
+            qrBitmap = qrBitmap,
+            canSwitchNetwork = routeOptions.size > 1,
+            onSwitchNetwork = {
+                selectedRouteIndex = (safeRouteIndex + 1) % routeOptions.size
+            },
+            onCopyInvite = {
+                clipboard.copyText("Chatso", inviteUri)
+                onNotify(copiedMsg)
+            },
+            onDismiss = { showFullscreenQr = false }
+        )
+    }
+
+    if (showScannerSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showScannerSheet = false },
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = stringResource(R.string.scan_qr_tab),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                if (hasCameraPermission) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(270.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color.Black)
+                    ) {
+                        CameraQrScannerPreview(
+                            onQrDetected = { raw ->
+                                showScannerSheet = false
+                                onConnectQrRaw(raw)
+                            }
+                        )
+                    }
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(18.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.CameraAlt,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(34.dp)
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = stringResource(R.string.camera_permission_msg),
+                                style = MaterialTheme.typography.bodyMedium,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Button(
+                                onClick = {
+                                    pendingSystemCameraCapture = false
+                                    cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                },
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.allow_camera_btn),
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    }
+                }
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                Button(
-                    onClick = { onConnectIroh(peerInput, relayUrlInput) },
-                    enabled = !isConnecting &&
-                        peerInput.isNotBlank() &&
-                        irohStatus.mode != IrohRelayMode.DISABLED,
-                    shape = MaterialTheme.shapes.medium,
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            if (hasCameraPermission) {
+                                launchSystemCameraCapture()
+                            } else {
+                                pendingSystemCameraCapture = true
+                                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                            }
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        contentPadding = PaddingValues(horizontal = 10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("qr_use_system_camera_button")
+                    ) {
+                        Icon(Icons.Filled.CameraAlt, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.connect_use_system_camera_btn),
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            qrGalleryPicker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        contentPadding = PaddingValues(horizontal = 10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("qr_pick_from_gallery_button")
+                    ) {
+                        Icon(Icons.Filled.ImageSearch, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.connect_qr_gallery_btn),
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                OutlinedTextField(
+                    value = pastedInviteText,
+                    onValueChange = { pastedInviteText = it },
+                    label = { Text(stringResource(R.string.paste_qr_label)) },
+                    placeholder = { Text(stringResource(R.string.paste_qr_hint)) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("connect_iroh_button")
+                        .testTag("qr_paste_input")
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (isConnecting) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onPrimary
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
+                    OutlinedButton(
+                        onClick = {
+                            val clipText = clipboard.primaryClip
+                                ?.takeIf { it.itemCount > 0 }
+                                ?.getItemAt(0)
+                                ?.coerceToText(context)
+                                ?.toString()
+                                ?.trim()
+                                .orEmpty()
+                            if (clipText.isBlank()) {
+                                onNotify(emptyClipboardMsg)
+                            } else {
+                                pastedInviteText = clipText
+                            }
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        contentPadding = PaddingValues(horizontal = 10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(46.dp)
+                            .testTag("qr_paste_clipboard_button")
+                    ) {
+                        Icon(Icons.Filled.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = stringResource(R.string.connecting_btn),
+                            text = stringResource(R.string.paste_btn),
                             maxLines = 1,
                             softWrap = false
                         )
-                    } else {
-                        Icon(imageVector = Icons.Filled.Public, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+
+                    Button(
+                        onClick = {
+                            showScannerSheet = false
+                            onConnectQrRaw(pastedInviteText.trim())
+                        },
+                        enabled = pastedInviteText.isNotBlank(),
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(46.dp)
+                            .testTag("qr_connect_pasted_button")
+                    ) {
+                        Icon(Icons.Filled.Link, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = stringResource(R.string.connect_btn),
                             maxLines = 1,
@@ -1146,151 +1173,291 @@ private fun IrohRelayConnectPane(
                         )
                     }
                 }
-            }
-        }
 
-        Card(
-            shape = MaterialTheme.shapes.medium,
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.iroh_your_id_label),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = localEndpointId.ifBlank { "—" },
-                        fontFamily = JetBrainsMonoFontFamily,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag("connect_iroh_local_id")
-                    )
-                    if (activeRelay.isNotBlank()) {
-                        Text(
-                            text = "${stringResource(R.string.iroh_active_relay_label)}: $activeRelay",
-                            fontFamily = JetBrainsMonoFontFamily,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-                IconButton(
-                    enabled = localEndpointId.isNotBlank(),
-                    onClick = {
-                        val copyPayload = if (irohStatus.mode == IrohRelayMode.PRIVATE && activeRelay.isNotBlank()) {
-                            "$localEndpointId@$activeRelay"
-                        } else {
-                            localEndpointId
-                        }
-                        clipboard.copyText("Chatso Iroh ID", copyPayload)
-                        onNotify(copiedMsg)
-                    },
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("connect_iroh_copy_id_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.ContentCopy,
-                        contentDescription = stringResource(R.string.copy_btn)
-                    )
-                }
+                Spacer(modifier = Modifier.height(20.dp))
             }
         }
     }
 }
 
 @Composable
-private fun CameraQrScannerPreview(onQrDetected: (String) -> Unit) {
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val executor = remember { Executors.newSingleThreadExecutor() }
-    var alreadyEmitted by remember { mutableStateOf(false) }
-    var isDisposed by remember { mutableStateOf(false) }
-    var boundCameraProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
-    var boundPreview by remember { mutableStateOf<Preview?>(null) }
-    var boundAnalysis by remember { mutableStateOf<ImageAnalysis?>(null) }
-
-    DisposableEffect(lifecycleOwner) {
+private fun FullscreenQrDialog(
+    username: String,
+    routeBadge: String,
+    routeAddress: String,
+    qrBitmap: android.graphics.Bitmap,
+    canSwitchNetwork: Boolean,
+    onSwitchNetwork: () -> Unit,
+    onCopyInvite: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    DisposableEffect(context) {
+        val activity = context.findActivity()
+        val window = activity?.window
+        val previousBrightness = window?.attributes?.screenBrightness ?: -1f
+        if (window != null) {
+            val lp = window.attributes
+            lp.screenBrightness = 0.92f
+            window.attributes = lp
+        }
         onDispose {
-            isDisposed = true
-            boundPreview?.surfaceProvider = null
-            boundAnalysis?.clearAnalyzer()
-            runCatching { boundCameraProvider?.unbindAll() }
-            boundPreview = null
-            boundAnalysis = null
-            boundCameraProvider = null
-            executor.shutdown()
+            if (window != null) {
+                val lp = window.attributes
+                lp.screenBrightness = previousBrightness
+                window.attributes = lp
+            }
         }
     }
 
-    AndroidView(
-        modifier = Modifier.fillMaxSize(),
-        factory = { ctx ->
-            val previewView = PreviewView(ctx).apply {
-                implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        val dialogView = LocalView.current
+        val dialogWindow = (dialogView.parent as? DialogWindowProvider)?.window
+        DisposableEffect(dialogWindow) {
+            dialogWindow?.let { window ->
+                WindowCompat.setDecorFitsSystemWindows(window, false)
+                window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                window.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
+                window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             }
-            val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
-            cameraProviderFuture.addListener({
-                if (isDisposed || lifecycleOwner.lifecycle.currentState == Lifecycle.State.DESTROYED) {
-                    return@addListener
-                }
-                runCatching {
-                    val cameraProvider = cameraProviderFuture.get()
-                    val preview = Preview.Builder().build().also {
-                        it.surfaceProvider = previewView.surfaceProvider
-                    }
-                    val analysis = ImageAnalysis.Builder()
-                        .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                        .build()
-                        .also { imageAnalysis ->
-                            imageAnalysis.setAnalyzer(executor) { imageProxy ->
-                                try {
-                                    val decoded = QrCodeHelper.decodeFromImageProxy(imageProxy)
-                                    if (!decoded.isNullOrBlank() && !alreadyEmitted && !isDisposed) {
-                                        alreadyEmitted = true
-                                        ContextCompat.getMainExecutor(ctx).execute {
-                                            if (!isDisposed) {
-                                                onQrDetected(decoded)
-                                            }
-                                        }
-                                    }
-                                } finally {
-                                    runCatching { imageProxy.close() }
-                                }
-                            }
-                        }
-                    cameraProvider.unbindAll()
-                    cameraProvider.bindToLifecycle(
-                        lifecycleOwner,
-                        CameraSelector.DEFAULT_BACK_CAMERA,
-                        preview,
-                        analysis
-                    )
-                    boundCameraProvider = cameraProvider
-                    boundPreview = preview
-                    boundAnalysis = analysis
-                }
-            }, ContextCompat.getMainExecutor(ctx))
-            previewView
-        },
-        onRelease = {
-            boundPreview?.surfaceProvider = null
-            boundAnalysis?.clearAnalyzer()
-            runCatching { boundCameraProvider?.unbindAll() }
+            onDispose {}
         }
-    )
+
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xFF0E1117).copy(alpha = 0.94f))
+                .systemBarsPadding()
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onDismiss
+                    )
+            )
+            val qrCardSize = minOf(
+                (maxWidth - 48.dp).coerceAtLeast(180.dp),
+                (maxHeight - 240.dp).coerceAtLeast(180.dp),
+                320.dp
+            )
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .fillMaxWidth()
+                    .widthIn(max = 400.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 24.dp, end = 24.dp, top = 56.dp, bottom = 20.dp)
+                    .pointerInput(Unit) {
+                        detectTapGestures { }
+                    }
+            ) {
+                if (username.isNotBlank()) {
+                    Text(
+                        text = username,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                }
+                Text(
+                    text = "$routeBadge · $routeAddress",
+                    fontFamily = JetBrainsMonoFontFamily,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.72f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Spacer(modifier = Modifier.height(18.dp))
+
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = Color.White,
+                    shadowElevation = 14.dp,
+                    modifier = Modifier.size(qrCardSize)
+                ) {
+                    Image(
+                        bitmap = qrBitmap.asImageBitmap(),
+                        contentDescription = stringResource(R.string.connect_qr_fullscreen_cd),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(18.dp)
+                            .testTag("connect_qr_fullscreen_image")
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(20.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (canSwitchNetwork) {
+                        OutlinedButton(
+                            onClick = onSwitchNetwork,
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
+                            contentPadding = PaddingValues(horizontal = 12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.connect_switch_network),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+
+                    Button(
+                        onClick = onCopyInvite,
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.ContentCopy,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.connect_copy_invite),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(14.dp)
+                    .minimumInteractiveComponentSize()
+                    .background(Color.White.copy(alpha = 0.10f), CircleShape)
+                    .testTag("connect_qr_fullscreen_close")
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = stringResource(R.string.close_btn),
+                    tint = Color.White
+                )
+            }
+        }
+    }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+@Composable
+private fun CameraQrScannerPreview(onQrDetected: (String) -> Unit) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var alreadyEmitted by remember { mutableStateOf(false) }
+    var isDisposed by remember { mutableStateOf(false) }
+    var torchEnabled by remember { mutableStateOf(false) }
+
+    val cameraController = remember(context) {
+        LifecycleCameraController(context).apply {
+            cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
+            setEnabledUseCases(CameraController.IMAGE_ANALYSIS)
+        }
+    }
+
+    val barcodeScanner = remember {
+        val options = BarcodeScannerOptions.Builder()
+            .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+            .build()
+        BarcodeScanning.getClient(options)
+    }
+
+    LaunchedEffect(torchEnabled) {
+        runCatching { cameraController.enableTorch(torchEnabled) }
+    }
+
+    DisposableEffect(lifecycleOwner, cameraController) {
+        val executor = ContextCompat.getMainExecutor(context)
+        cameraController.setImageAnalysisAnalyzer(
+            executor,
+            MlKitAnalyzer(
+                listOf(barcodeScanner),
+                CameraController.COORDINATE_SYSTEM_VIEW_REFERENCED,
+                executor
+            ) { result ->
+                if (alreadyEmitted || isDisposed || lifecycleOwner.lifecycle.currentState == Lifecycle.State.DESTROYED) {
+                    return@MlKitAnalyzer
+                }
+                val barcodes = result?.getValue(barcodeScanner).orEmpty()
+                val raw = barcodes.firstOrNull { !it.rawValue.isNullOrBlank() }?.rawValue?.trim()
+                if (!raw.isNullOrBlank()) {
+                    alreadyEmitted = true
+                    onQrDetected(raw)
+                }
+            }
+        )
+        runCatching { cameraController.bindToLifecycle(lifecycleOwner) }
+
+        onDispose {
+            isDisposed = true
+            runCatching { cameraController.enableTorch(false) }
+            runCatching { cameraController.clearImageAnalysisAnalyzer() }
+            runCatching { cameraController.unbind() }
+            runCatching { barcodeScanner.close() }
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                PreviewView(ctx).apply {
+                    implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+                    controller = cameraController
+                }
+            }
+        )
+
+        IconButton(
+            onClick = { torchEnabled = !torchEnabled },
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(10.dp)
+                .minimumInteractiveComponentSize()
+                .background(Color.Black.copy(alpha = 0.55f), CircleShape)
+        ) {
+            Icon(
+                imageVector = if (torchEnabled) Icons.Filled.FlashOn else Icons.Filled.FlashOff,
+                contentDescription = stringResource(R.string.connect_scanner_torch_cd),
+                tint = if (torchEnabled) WarningAmber else Color.White
+            )
+        }
+    }
 }

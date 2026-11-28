@@ -1,18 +1,29 @@
 package com.example.network
 
+import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.net.Uri
 import androidx.camera.core.ImageProxy
+import com.google.android.gms.tasks.Tasks
+import com.google.mlkit.vision.barcode.BarcodeScannerOptions
+import com.google.mlkit.vision.barcode.BarcodeScanning
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.common.InputImage
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
 import com.google.zxing.EncodeHintType
+import com.google.zxing.LuminanceSource
 import com.google.zxing.MultiFormatReader
 import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.RGBLuminanceSource
+import com.google.zxing.common.GlobalHistogramBinarizer
 import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeWriter
+import java.util.concurrent.TimeUnit
+import kotlin.math.max
 
 data class QrInvitePayload(
     val ip: String,
@@ -223,17 +234,56 @@ object QrCodeHelper {
         }
     }
 
+    fun softBlurBitmap(source: Bitmap): Bitmap {
+        return try {
+            val tiny = Bitmap.createScaledBitmap(source, 24, 24, true)
+            Bitmap.createScaledBitmap(tiny, 192, 192, true).also {
+                if (tiny != source && tiny != it) tiny.recycle()
+            }
+        } catch (_: Throwable) {
+            source
+        }
+    }
+
     fun decodeFromImageProxy(imageProxy: ImageProxy): String? {
         return try {
             val plane = imageProxy.planes.firstOrNull() ?: return null
-            val buffer = plane.buffer
-            val bytes = ByteArray(buffer.remaining())
-            buffer.get(bytes)
             val width = imageProxy.width
             val height = imageProxy.height
+            if (width <= 0 || height <= 0) return null
+
+            val buffer = plane.buffer
+            buffer.rewind()
+            val rowStride = plane.rowStride
+            val pixelStride = plane.pixelStride
+
+            val tightBytes = ByteArray(width * height)
+            if (rowStride == width && pixelStride == 1 && buffer.remaining() >= tightBytes.size) {
+                buffer.get(tightBytes, 0, tightBytes.size)
+            } else {
+                val rowBuffer = ByteArray(rowStride)
+                for (y in 0 until height) {
+                    val toRead = minOf(rowStride, buffer.remaining())
+                    if (toRead <= 0) break
+                    buffer.get(rowBuffer, 0, toRead)
+                    val destOffset = y * width
+                    if (pixelStride == 1) {
+                        val count = minOf(width, toRead)
+                        System.arraycopy(rowBuffer, 0, tightBytes, destOffset, count)
+                    } else {
+                        for (x in 0 until width) {
+                            val srcIdx = x * pixelStride
+                            if (srcIdx < toRead) {
+                                tightBytes[destOffset + x] = rowBuffer[srcIdx]
+                            }
+                        }
+                    }
+                }
+            }
+
             val source = PlanarYUVLuminanceSource(
-                bytes,
-                plane.rowStride,
+                tightBytes,
+                width,
                 height,
                 0,
                 0,
@@ -241,37 +291,104 @@ object QrCodeHelper {
                 height,
                 false
             )
-            val binaryBitmap = BinaryBitmap(HybridBinarizer(source))
-            val reader = MultiFormatReader().apply {
-                setHints(mapOf(DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE)))
-            }
-            reader.decodeWithState(binaryBitmap).text
-        } catch (_: Exception) {
+            decodeLuminanceSourceWithZxing(source)
+        } catch (_: Throwable) {
             null
         } finally {
-            imageProxy.close()
+            runCatching { imageProxy.close() }
+        }
+    }
+
+    fun decodeFromUri(context: Context, uri: Uri): String? {
+        // 1. Try ML Kit directly from URI (handles EXIF orientation & high-res camera captures)
+        val mlKitResult = try {
+            val options = BarcodeScannerOptions.Builder()
+                .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+                .build()
+            val scanner = BarcodeScanning.getClient(options)
+            val inputImage = InputImage.fromFilePath(context, uri)
+            val barcodes = Tasks.await(scanner.process(inputImage), 4, TimeUnit.SECONDS)
+            barcodes.firstOrNull { !it.rawValue.isNullOrBlank() }?.rawValue
+        } catch (_: Throwable) {
+            null
+        }
+        if (!mlKitResult.isNullOrBlank()) return mlKitResult
+
+        // 2. Fallback: downsample and decode bitmap via ZXing
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, bounds)
+            }
+            var sampleSize = 1
+            val maxSide = max(bounds.outWidth, bounds.outHeight)
+            while (maxSide / sampleSize > 1600) {
+                sampleSize *= 2
+            }
+            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            val bmp = context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, decodeOpts)
+            } ?: return null
+            decodeFromBitmap(bmp)
+        } catch (_: Throwable) {
+            null
         }
     }
 
     fun decodeFromBitmap(bitmap: Bitmap): String? {
-        return try {
-            val width = bitmap.width
-            val height = bitmap.height
-            val pixels = IntArray(width * height)
-            bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
-            val source = RGBLuminanceSource(width, height, pixels)
-            val binaryBitmap = BinaryBitmap(HybridBinarizer(source))
-            val reader = MultiFormatReader().apply {
-                setHints(
-                    mapOf(
-                        DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE),
-                        DecodeHintType.TRY_HARDER to true
-                    )
-                )
-            }
-            reader.decodeWithState(binaryBitmap).text
-        } catch (_: Exception) {
+        val scaled = scaleDownIfNeeded(bitmap, maxDim = 1600)
+
+        // 1. Try ML Kit when running on real Android device
+        val mlKitResult = try {
+            val options = BarcodeScannerOptions.Builder()
+                .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+                .build()
+            val scanner = BarcodeScanning.getClient(options)
+            val barcodes = Tasks.await(
+                scanner.process(InputImage.fromBitmap(scaled, 0)),
+                3,
+                TimeUnit.SECONDS
+            )
+            barcodes.firstOrNull { !it.rawValue.isNullOrBlank() }?.rawValue
+        } catch (_: Throwable) {
             null
         }
+        if (!mlKitResult.isNullOrBlank()) return mlKitResult
+
+        // 2. Reliable pure-JVM ZXing fallback (used on Robolectric & non-MLKit paths)
+        return try {
+            val width = scaled.width
+            val height = scaled.height
+            val pixels = IntArray(width * height)
+            scaled.getPixels(pixels, 0, width, 0, 0, width, height)
+            val source = RGBLuminanceSource(width, height, pixels)
+            decodeLuminanceSourceWithZxing(source)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun scaleDownIfNeeded(bitmap: Bitmap, maxDim: Int): Bitmap {
+        val largest = max(bitmap.width, bitmap.height)
+        if (largest <= maxDim || largest <= 0) return bitmap
+        val ratio = maxDim.toFloat() / largest.toFloat()
+        val newW = (bitmap.width * ratio).toInt().coerceAtLeast(1)
+        val newH = (bitmap.height * ratio).toInt().coerceAtLeast(1)
+        return runCatching { Bitmap.createScaledBitmap(bitmap, newW, newH, true) }.getOrDefault(bitmap)
+    }
+
+    private fun decodeLuminanceSourceWithZxing(source: LuminanceSource): String? {
+        val hints = mapOf(
+            DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE),
+            DecodeHintType.TRY_HARDER to true,
+            DecodeHintType.ALSO_INVERTED to true
+        )
+        val reader = MultiFormatReader().apply { setHints(hints) }
+        return runCatching {
+            reader.decodeWithState(BinaryBitmap(HybridBinarizer(source))).text
+        }.getOrNull() ?: runCatching {
+            reader.reset()
+            reader.decodeWithState(BinaryBitmap(GlobalHistogramBinarizer(source))).text
+        }.getOrNull()
     }
 }

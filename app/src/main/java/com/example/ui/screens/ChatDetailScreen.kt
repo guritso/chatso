@@ -18,6 +18,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.background
@@ -695,8 +696,15 @@ fun ChatDetailScreen(
                                 )
                             }
                         }
+                        val verificationSuffix = if (peer.isVerified || peer.isMutuallyVerified) {
+                            stringResource(R.string.chat_status_verified_suffix)
+                        } else {
+                            stringResource(R.string.chat_status_unverified_suffix)
+                        }
                         val baseStatusText = when {
                             isPeerTyping -> stringResource(R.string.status_typing)
+                            presence == PeerPresence.ONLINE && peer.viaBridgePeerId.isBlank() ->
+                                "${stringResource(R.string.status_online)} · $verificationSuffix"
                             presence == PeerPresence.ONLINE -> stringResource(R.string.status_online)
                             presence == PeerPresence.BACKGROUND -> stringResource(R.string.status_background)
                             else -> stringResource(R.string.status_offline_tap)
@@ -792,6 +800,7 @@ fun ChatDetailScreen(
                 }
             }
         }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
 
         if (peer.keyChangedWarning) {
             Surface(
@@ -1110,10 +1119,11 @@ fun ChatDetailScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Surface(
-                                shape = RoundedCornerShape(26.dp),
-                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                                shadowElevation = 4.dp,
-                                tonalElevation = 2.dp,
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                shadowElevation = 0.dp,
+                                tonalElevation = 0.dp,
                                 modifier = Modifier
                                     .weight(1f)
                                     .defaultMinSize(minHeight = 48.dp)
@@ -1163,9 +1173,9 @@ fun ChatDetailScreen(
                                     markSendingAndScroll()
                                     onSendVoiceRecording(replyTarget)
                                 },
-                                shape = CircleShape,
+                                shape = RoundedCornerShape(14.dp),
                                 color = MaterialTheme.colorScheme.primary,
-                                shadowElevation = 4.dp,
+                                shadowElevation = 0.dp,
                                 modifier = Modifier
                                     .size(48.dp)
                                     .testTag("voice_send_button")
@@ -1186,10 +1196,11 @@ fun ChatDetailScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Surface(
-                                shape = RoundedCornerShape(24.dp),
-                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
-                                shadowElevation = 4.dp,
-                                tonalElevation = 2.dp,
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                shadowElevation = 0.dp,
+                                tonalElevation = 0.dp,
                                 modifier = Modifier
                                     .weight(1f)
                                     .defaultMinSize(minHeight = 48.dp)
@@ -1360,7 +1371,7 @@ fun ChatDetailScreen(
                                 }
                             }
 
-                            // Standalone floating circular Send / Voice Mic button
+                            // Standalone Send / Voice Mic squircle button
                             if (draftText.isNotBlank()) {
                                 Surface(
                                     onClick = {
@@ -1371,9 +1382,9 @@ fun ChatDetailScreen(
                                         markSendingAndScroll()
                                         onSendText(toSend, replyTarget)
                                     },
-                                    shape = CircleShape,
+                                    shape = RoundedCornerShape(14.dp),
                                     color = MaterialTheme.colorScheme.primary,
-                                    shadowElevation = 4.dp,
+                                    shadowElevation = 0.dp,
                                     modifier = Modifier
                                         .size(48.dp)
                                         .testTag("chat_send_button")
@@ -1400,9 +1411,9 @@ fun ChatDetailScreen(
                                             micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                         }
                                     },
-                                    shape = CircleShape,
+                                    shape = RoundedCornerShape(14.dp),
                                     color = MaterialTheme.colorScheme.primary,
-                                    shadowElevation = 4.dp,
+                                    shadowElevation = 0.dp,
                                     modifier = Modifier
                                         .size(48.dp)
                                         .testTag("chat_voice_button")
@@ -1435,9 +1446,9 @@ fun ChatDetailScreen(
 
                     if (renderTrayMode != ComposerTrayMode.NONE) {
                         Surface(
-                            shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
+                            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            tonalElevation = 2.dp,
+                            tonalElevation = 0.dp,
                             modifier = Modifier.fillMaxSize()
                         ) {
                             Box(
@@ -1678,6 +1689,7 @@ fun ChatDetailScreen(
                 presence = presence,
                 selfDestructLabel = SelfDestructOption.fromSeconds(peer.selfDestructSeconds).localizedLabel(),
                 bridgePeerName = bridgePeerName,
+                identity = identity,
                 onBack = { showContactProfile = false },
                 onViewAvatar = { path ->
                     viewerPayload = ViewerMediaPayload(FullscreenViewerTarget.IMAGE, path, peer.username)
@@ -1685,6 +1697,10 @@ fun ChatDetailScreen(
                 onOpenSafetyNumber = {
                     showContactProfile = false
                     showSafetyDialog = true
+                },
+                onOpenSelfDestruct = {
+                    showContactProfile = false
+                    showSelfDestructDialog = true
                 },
                 onNotify = onNotify
             )

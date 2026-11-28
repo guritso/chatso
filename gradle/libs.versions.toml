@@ -21,9 +21,12 @@ cameraCamera2 = "1.5.0"
 cameraLifecycle = "1.5.0"
 cameraView = "1.5.0"
 cameraCore = "1.5.0"
+cameraMlkitVision = "1.5.0"
 datastorePreferences = "1.1.7"
 robolectric = "4.16.1"
 zxingCore = "3.5.3"
+playServicesCodeScanner = "16.1.0"
+mlkitBarcodeScanning = "17.3.0"
 media3 = "1.11.1"
 irohKmp = "0.2.1"
 
@@ -56,6 +59,7 @@ androidx-camera-camera2 = { group = "androidx.camera", name = "camera-camera2", 
 androidx-camera-lifecycle = { group = "androidx.camera", name = "camera-lifecycle", version.ref = "cameraLifecycle" }
 androidx-camera-view = { group = "androidx.camera", name = "camera-view", version.ref = "cameraView" }
 androidx-camera-core = { group = "androidx.camera", name = "camera-core", version.ref = "cameraCore" }
+androidx-camera-mlkit-vision = { group = "androidx.camera", name = "camera-mlkit-vision", version.ref = "cameraMlkitVision" }
 androidx-datastore-preferences = { group = "androidx.datastore", name = "datastore-preferences", version.ref = "datastorePreferences" }
 androidx-media3-common = { group = "androidx.media3", name = "media3-common", version.ref = "media3" }
 androidx-media3-effect = { group = "androidx.media3", name = "media3-effect", version.ref = "media3" }
@@ -64,6 +68,8 @@ androidx-media3-transformer = { group = "androidx.media3", name = "media3-transf
 androidx-media3-ui = { group = "androidx.media3", name = "media3-ui", version.ref = "media3" }
 robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxingCore" }
+play-services-code-scanner = { group = "com.google.android.gms", name = "play-services-code-scanner", version.ref = "playServicesCodeScanner" }
+mlkit-barcode-scanning = { group = "com.google.mlkit", name = "barcode-scanning", version.ref = "mlkitBarcodeScanning" }
 iroh-kmp = { group = "app.azula.iroh", name = "iroh-kmp", version.ref = "irohKmp" }
 
 [plugins]

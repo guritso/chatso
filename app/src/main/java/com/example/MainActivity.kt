@@ -14,37 +14,41 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BatteryChargingFull
-import androidx.compose.material.icons.filled.Forum
-import androidx.compose.material.icons.filled.Lan
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.ChatBubble
+import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.SystemUpdate
-import androidx.compose.material.icons.outlined.Forum
-import androidx.compose.material.icons.outlined.Lan
-import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.Hub
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
@@ -54,6 +58,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -63,9 +68,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -266,11 +273,13 @@ fun ChatsoRootApp(
                     viewModel.postMessage(onboardingPendingText)
                 }
             }
+            val isCreatingIdentity by viewModel.isCreatingIdentity.collectAsStateWithLifecycle()
             Scaffold(
                 snackbarHost = { SnackbarHost(snackbarHostState) },
                 containerColor = MaterialTheme.colorScheme.background
             ) { _ ->
                 OnboardingScreen(
+                    isCreating = isCreatingIdentity,
                     onCreateIdentity = { name, avatarUri, isDiscoverable ->
                         viewModel.completeOnboarding(name, avatarUri, isDiscoverable)
                     }
@@ -486,7 +495,7 @@ private fun ChatsoAuthenticatedShell(
                             onClick = { viewModel.selectTab(HomeTab.CHATS) },
                             icon = {
                                 Icon(
-                                    if (selectedTab == HomeTab.CHATS) Icons.Filled.Forum else Icons.Outlined.Forum,
+                                    if (selectedTab == HomeTab.CHATS) Icons.Filled.ChatBubble else Icons.Outlined.ChatBubbleOutline,
                                     contentDescription = stringResource(R.string.tab_chats)
                                 )
                             },
@@ -505,7 +514,7 @@ private fun ChatsoAuthenticatedShell(
                             onClick = { viewModel.selectTab(HomeTab.CONNECT) },
                             icon = {
                                 Icon(
-                                    if (selectedTab == HomeTab.CONNECT) Icons.Filled.Lan else Icons.Outlined.Lan,
+                                    if (selectedTab == HomeTab.CONNECT) Icons.Filled.Hub else Icons.Outlined.Hub,
                                     contentDescription = stringResource(R.string.tab_connect)
                                 )
                             },
@@ -520,30 +529,11 @@ private fun ChatsoAuthenticatedShell(
                             modifier = Modifier.testTag("nav_tab_connect")
                         )
                         NavigationRailItem(
-                            selected = selectedTab == HomeTab.PROFILE,
-                            onClick = { viewModel.selectTab(HomeTab.PROFILE) },
-                            icon = {
-                                Icon(
-                                    if (selectedTab == HomeTab.PROFILE) Icons.Filled.Person else Icons.Outlined.Person,
-                                    contentDescription = stringResource(R.string.tab_profile)
-                                )
-                            },
-                            label = {
-                                Text(
-                                    text = stringResource(R.string.tab_profile),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            },
-                            modifier = Modifier.testTag("nav_tab_profile")
-                        )
-                        NavigationRailItem(
-                            selected = selectedTab == HomeTab.SETTINGS,
+                            selected = selectedTab == HomeTab.SETTINGS || selectedTab == HomeTab.PROFILE,
                             onClick = { viewModel.selectTab(HomeTab.SETTINGS) },
                             icon = {
                                 Icon(
-                                    if (selectedTab == HomeTab.SETTINGS) Icons.Filled.Settings else Icons.Outlined.Settings,
+                                    if (selectedTab == HomeTab.SETTINGS || selectedTab == HomeTab.PROFILE) Icons.Filled.Tune else Icons.Outlined.Tune,
                                     contentDescription = stringResource(R.string.tab_settings)
                                 )
                             },
@@ -574,7 +564,10 @@ private fun ChatsoAuthenticatedShell(
                                 foregroundPeerIds = foregroundPeerIds,
                                 typingPeerIds = typingPeerIds,
                                 selectedPeerId = activePeerId,
+                                endpoints = endpoints,
+                                irohStatus = irohStatus,
                                 onToggleDiscoverable = viewModel::toggleDiscoverable,
+                                onRetryNetwork = viewModel::retryNetworkAndRelay,
                                 onOpenPeer = viewModel::openConversation,
                                 onGoToConnect = { viewModel.selectTab(HomeTab.CONNECT) },
                                 onQuickTestLocalhost = {
@@ -674,6 +667,7 @@ private fun ChatsoAuthenticatedShell(
                                 isScanning = isScanning,
                                 isConnecting = isConnecting,
                                 irohStatus = irohStatus,
+                                onConnectSmart = viewModel::connectSmartInput,
                                 onConnectManualIp = viewModel::connectByManualIp,
                                 onConnectIroh = viewModel::connectByIroh,
                                 onConnectDiscoveredPeer = viewModel::connectToDiscoveredPeer,
@@ -689,6 +683,8 @@ private fun ChatsoAuthenticatedShell(
                         Box(modifier = Modifier.weight(1f)) {
                             ProfileScreen(
                                 identity = identity,
+                                showBackButton = true,
+                                onBack = { viewModel.selectTab(HomeTab.SETTINGS) },
                                 onSaveProfile = viewModel::updateProfile,
                                 onNotify = viewModel::postMessage
                             )
@@ -754,6 +750,7 @@ private fun ChatsoAuthenticatedShell(
                                     onSelectIrohPublicServer = viewModel::setIrohPublicRelayUrl,
                                     onSaveIrohPrivateRelay = viewModel::setIrohPrivateRelayUrl,
                                     onReconnectIroh = viewModel::reconnectIrohRelay,
+                                    onSaveProfile = viewModel::updateProfile,
                                     onNotify = viewModel::postMessage
                                 )
                             }
@@ -846,87 +843,10 @@ private fun ChatsoAuthenticatedShell(
                     snackbarHost = { SnackbarHost(snackbarHostState) },
                     containerColor = MaterialTheme.colorScheme.background,
                     bottomBar = {
-                        NavigationBar(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            tonalElevation = 0.dp
-                        ) {
-                            NavigationBarItem(
-                                selected = selectedTab == HomeTab.CHATS,
-                                onClick = { viewModel.selectTab(HomeTab.CHATS) },
-                                icon = {
-                                    Icon(
-                                        if (selectedTab == HomeTab.CHATS) Icons.Filled.Forum else Icons.Outlined.Forum,
-                                        contentDescription = stringResource(R.string.tab_chats)
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        text = stringResource(R.string.tab_chats),
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                },
-                                modifier = Modifier.testTag("nav_tab_chats")
-                            )
-                            NavigationBarItem(
-                                selected = selectedTab == HomeTab.CONNECT,
-                                onClick = { viewModel.selectTab(HomeTab.CONNECT) },
-                                icon = {
-                                    Icon(
-                                        if (selectedTab == HomeTab.CONNECT) Icons.Filled.Lan else Icons.Outlined.Lan,
-                                        contentDescription = stringResource(R.string.tab_connect)
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        text = stringResource(R.string.tab_connect),
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                },
-                                modifier = Modifier.testTag("nav_tab_connect")
-                            )
-                            NavigationBarItem(
-                                selected = selectedTab == HomeTab.PROFILE,
-                                onClick = { viewModel.selectTab(HomeTab.PROFILE) },
-                                icon = {
-                                    Icon(
-                                        if (selectedTab == HomeTab.PROFILE) Icons.Filled.Person else Icons.Outlined.Person,
-                                        contentDescription = stringResource(R.string.tab_profile)
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        text = stringResource(R.string.tab_profile),
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                },
-                                modifier = Modifier.testTag("nav_tab_profile")
-                            )
-                            NavigationBarItem(
-                                selected = selectedTab == HomeTab.SETTINGS,
-                                onClick = { viewModel.selectTab(HomeTab.SETTINGS) },
-                                icon = {
-                                    Icon(
-                                        if (selectedTab == HomeTab.SETTINGS) Icons.Filled.Settings else Icons.Outlined.Settings,
-                                        contentDescription = stringResource(R.string.tab_settings)
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        text = stringResource(R.string.tab_settings),
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                },
-                                modifier = Modifier.testTag("nav_tab_settings")
-                            )
-                        }
+                        ChatsoFloatingBottomBar(
+                            selectedTab = selectedTab,
+                            onSelectTab = viewModel::selectTab
+                        )
                     }
                 ) { innerPadding ->
                     Box(
@@ -942,7 +862,10 @@ private fun ChatsoAuthenticatedShell(
                                 foregroundPeerIds = foregroundPeerIds,
                                 typingPeerIds = typingPeerIds,
                                 selectedPeerId = activePeerId,
+                                endpoints = endpoints,
+                                irohStatus = irohStatus,
                                 onToggleDiscoverable = viewModel::toggleDiscoverable,
+                                onRetryNetwork = viewModel::retryNetworkAndRelay,
                                 onOpenPeer = viewModel::openConversation,
                                 onGoToConnect = { viewModel.selectTab(HomeTab.CONNECT) },
                                 onQuickTestLocalhost = {
@@ -958,6 +881,7 @@ private fun ChatsoAuthenticatedShell(
                                 isScanning = isScanning,
                                 isConnecting = isConnecting,
                                 irohStatus = irohStatus,
+                                onConnectSmart = viewModel::connectSmartInput,
                                 onConnectManualIp = viewModel::connectByManualIp,
                                 onConnectIroh = viewModel::connectByIroh,
                                 onConnectDiscoveredPeer = viewModel::connectToDiscoveredPeer,
@@ -970,6 +894,8 @@ private fun ChatsoAuthenticatedShell(
                             )
                             HomeTab.PROFILE -> ProfileScreen(
                                 identity = identity,
+                                showBackButton = true,
+                                onBack = { viewModel.selectTab(HomeTab.CHATS) },
                                 onSaveProfile = viewModel::updateProfile,
                                 onNotify = viewModel::postMessage
                             )
@@ -1033,6 +959,7 @@ private fun ChatsoAuthenticatedShell(
                                         onSelectIrohPublicServer = viewModel::setIrohPublicRelayUrl,
                                         onSaveIrohPrivateRelay = viewModel::setIrohPrivateRelayUrl,
                                         onReconnectIroh = viewModel::reconnectIrohRelay,
+                                        onSaveProfile = viewModel::updateProfile,
                                         onNotify = viewModel::postMessage
                                     )
                                 }
@@ -1071,3 +998,110 @@ private fun ChatsoAuthenticatedShell(
         }
     }
 }
+
+@Composable
+private fun ChatsoFloatingBottomBar(
+    selectedTab: HomeTab,
+    onSelectTab: (HomeTab) -> Unit
+) {
+    val items = listOf(
+        Triple(
+            HomeTab.CHATS,
+            R.string.tab_chats,
+            "nav_tab_chats"
+        ),
+        Triple(
+            HomeTab.CONNECT,
+            R.string.tab_connect,
+            "nav_tab_connect"
+        ),
+        Triple(
+            HomeTab.SETTINGS,
+            R.string.tab_settings,
+            "nav_tab_settings"
+        )
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(22.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                items.forEach { (tab, labelRes, tag) ->
+                    val isSelected = when (tab) {
+                        HomeTab.SETTINGS -> selectedTab == HomeTab.SETTINGS || selectedTab == HomeTab.PROFILE
+                        else -> selectedTab == tab
+                    }
+                    val icon = when (tab) {
+                        HomeTab.CHATS -> if (isSelected) Icons.Filled.ChatBubble else Icons.Outlined.ChatBubbleOutline
+                        HomeTab.CONNECT -> if (isSelected) Icons.Filled.Hub else Icons.Outlined.Hub
+                        else -> if (isSelected) Icons.Filled.Tune else Icons.Outlined.Tune
+                    }
+                    val contentColor = if (isSelected) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable { onSelectTab(tab) }
+                            .minimumInteractiveComponentSize()
+                            .testTag(tag),
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerLow
+                        },
+                        tonalElevation = 0.dp
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = contentColor,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(labelRes),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = contentColor,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

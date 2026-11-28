@@ -1,9 +1,10 @@
 package com.example.ui.screens
 
+import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,27 +37,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.Lan
-import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SystemUpdate
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -63,12 +57,15 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -79,7 +76,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -108,6 +104,7 @@ import com.example.data.NetworkEndpointInfo
 import com.example.data.ThemeMode
 import com.example.data.ThemePalette
 import com.example.network.NetworkUtils
+import com.example.ui.components.ChatsoAvatar
 import com.example.ui.components.OpenSourceLicensesDialog
 import com.example.ui.theme.AppIconManager
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -115,7 +112,17 @@ import com.example.ui.theme.OnlineEmerald
 import com.example.ui.theme.WarningAmber
 import com.example.ui.theme.spec
 
-@OptIn(ExperimentalLayoutApi::class)
+private enum class SettingsSubScreen {
+    ROOT,
+    EDIT_PROFILE,
+    BACKGROUND,
+    APPEARANCE,
+    LANGUAGE,
+    NETWORK,
+    ABOUT
+}
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     identity: LocalIdentity,
@@ -139,17 +146,15 @@ fun SettingsScreen(
     onSelectIrohPublicServer: (String) -> Unit = {},
     onSaveIrohPrivateRelay: (String) -> Unit = {},
     onReconnectIroh: () -> Unit = {},
+    onSaveProfile: (username: String, newAvatarUri: Uri?, keepExisting: Boolean) -> Unit = { _, _, _ -> },
     onNotify: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val clipboard = rememberClipboard()
+    val copiedMsg = stringResource(R.string.msg_copied)
+
+    var subScreen by rememberSaveable { mutableStateOf(SettingsSubScreen.ROOT) }
     var showLicensesDialog by remember { mutableStateOf(false) }
-    var themeExpanded by rememberSaveable { mutableStateOf(false) }
-    var languageExpanded by rememberSaveable { mutableStateOf(false) }
-    var networkExpanded by rememberSaveable { mutableStateOf(false) }
-    var portInput by rememberSaveable(identity.listenPort) {
-        mutableStateOf(identity.listenPort.toString())
-    }
     var isIgnoringBattery by remember {
         mutableStateOf(NetworkUtils.isIgnoringBatteryOptimizations(context))
     }
@@ -158,311 +163,462 @@ fun SettingsScreen(
         isIgnoringBattery = NetworkUtils.isIgnoringBatteryOptimizations(context)
     }
 
+    BackHandler(enabled = subScreen != SettingsSubScreen.ROOT) {
+        subScreen = SettingsSubScreen.ROOT
+    }
+
     if (showLicensesDialog) {
         OpenSourceLicensesDialog(onDismiss = { showLicensesDialog = false })
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp, vertical = 12.dp)
-            .testTag("settings_screen"),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Text(
-            text = stringResource(R.string.settings_title),
-            style = MaterialTheme.typography.headlineSmall,
-            color = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier.padding(horizontal = 4.dp)
-        )
+    when (subScreen) {
+        SettingsSubScreen.ROOT -> {
+            val activeThemeLabel = when (identity.themeMode) {
+                ThemeMode.SYSTEM -> stringResource(R.string.theme_auto)
+                ThemeMode.LIGHT -> stringResource(R.string.theme_light)
+                ThemeMode.DARK -> stringResource(R.string.theme_dark)
+            }
+            val activePaletteName = paletteDisplayName(identity.themePalette)
+            val activeLanguageName = if (identity.language == AppLanguage.SYSTEM) {
+                stringResource(R.string.language_system)
+            } else {
+                identity.language.nativeName
+            }
+            val irohShortState = when (irohStatus.state) {
+                IrohRelayState.ONLINE -> stringResource(R.string.settings_iroh_online_short)
+                IrohRelayState.STARTING -> stringResource(R.string.iroh_status_starting).lowercase()
+                IrohRelayState.ERROR -> stringResource(R.string.settings_iroh_error_short)
+                IrohRelayState.DISABLED -> stringResource(R.string.settings_iroh_off_short)
+            }
 
-        // 1. Privacy Card
-        Card(
-            shape = MaterialTheme.shapes.large,
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-        ) {
-            Column(modifier = Modifier.padding(14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Filled.VisibilityOff,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(R.string.privacy_section),
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                }
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+                    .testTag("settings_screen")
+            ) {
+                Text(
+                    text = stringResource(R.string.tab_settings),
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onToggleDiscoverable(!identity.isDiscoverable) },
-                    verticalAlignment = Alignment.CenterVertically
+                // Profile + Public Key / Peer ID card matching PDF Page 11
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    tonalElevation = 0.dp,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.discoverable_title),
-                            style = MaterialTheme.typography.titleSmall
-                        )
-                        Text(
-                            text = if (identity.isDiscoverable) {
-                                stringResource(R.string.discoverable_on_desc)
-                            } else {
-                                stringResource(R.string.discoverable_off_desc)
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            ChatsoAvatar(
+                                name = identity.username,
+                                avatarModel = identity.avatarPath,
+                                size = 50.dp
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = identity.username,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (identity.isDiscoverable) {
+                                        stringResource(R.string.discoverable_title)
+                                    } else {
+                                        stringResource(R.string.status_invisible)
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            OutlinedButton(
+                                onClick = { subScreen = SettingsSubScreen.EDIT_PROFILE },
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                modifier = Modifier.testTag("settings_edit_profile_button")
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.settings_edit_profile_btn),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.settings_public_key_peer_id),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text(
+                                    text = identity.fingerprint,
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    clipboard.copyText("Chatso Peer ID", identity.peerId)
+                                    onNotify(copiedMsg)
+                                },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("settings_copy_peer_id_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.ContentCopy,
+                                    contentDescription = stringResource(R.string.copy_btn),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Switch(
-                        checked = identity.isDiscoverable,
-                        onCheckedChange = onToggleDiscoverable,
-                        modifier = Modifier.testTag("settings_discoverable_switch")
-                    )
                 }
 
-                HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
+                Spacer(modifier = Modifier.height(20.dp))
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onToggleBlockUnknown(!identity.blockUnknownPeers) },
-                    verticalAlignment = Alignment.CenterVertically
+                Text(
+                    text = stringResource(R.string.privacy_section).uppercase(),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    tonalElevation = 0.dp,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.block_unknown_title),
-                            style = MaterialTheme.typography.titleSmall
-                        )
-                        Text(
-                            text = stringResource(R.string.block_unknown_desc),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onToggleDiscoverable(!identity.isDiscoverable) }
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.discoverable_title),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = stringResource(R.string.settings_discoverable_subtitle),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Switch(
+                                checked = identity.isDiscoverable,
+                                onCheckedChange = onToggleDiscoverable,
+                                modifier = Modifier.testTag("settings_discoverable_switch")
+                            )
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onToggleBlockUnknown(!identity.blockUnknownPeers) }
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.block_unknown_title),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = stringResource(R.string.settings_block_unknown_subtitle),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Switch(
+                                checked = identity.blockUnknownPeers,
+                                onCheckedChange = onToggleBlockUnknown,
+                                modifier = Modifier.testTag("settings_block_unknown_switch")
+                            )
+                        }
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Switch(
-                        checked = identity.blockUnknownPeers,
-                        onCheckedChange = onToggleBlockUnknown,
-                        modifier = Modifier.testTag("settings_block_unknown_switch")
-                    )
                 }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // Hairline-divided navigation rows matching PDF Page 11
+                SettingsRootNavRow(
+                    title = stringResource(R.string.settings_background_title),
+                    subtitle = if (isIgnoringBattery) {
+                        stringResource(R.string.settings_battery_ok_short)
+                    } else {
+                        stringResource(R.string.settings_battery_warning_short)
+                    },
+                    subtitleColor = if (isIgnoringBattery) OnlineEmerald else WarningAmber,
+                    onClick = { subScreen = SettingsSubScreen.BACKGROUND },
+                    testTagName = "settings_nav_background"
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+
+                SettingsRootNavRow(
+                    title = stringResource(R.string.settings_appearance_title),
+                    subtitle = "$activeThemeLabel · $activePaletteName",
+                    onClick = { subScreen = SettingsSubScreen.APPEARANCE },
+                    testTagName = "settings_nav_appearance"
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+
+                SettingsRootNavRow(
+                    title = stringResource(R.string.language_section),
+                    subtitle = activeLanguageName,
+                    onClick = { subScreen = SettingsSubScreen.LANGUAGE },
+                    testTagName = "settings_nav_language"
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+
+                SettingsRootNavRow(
+                    title = stringResource(R.string.settings_network_title),
+                    subtitle = stringResource(R.string.settings_network_summary, boundPort, irohShortState),
+                    onClick = { subScreen = SettingsSubScreen.NETWORK },
+                    testTagName = "settings_nav_network"
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+
+                SettingsRootNavRow(
+                    title = stringResource(R.string.about_section),
+                    subtitle = "${stringResource(R.string.app_name)} ${BuildConfig.VERSION_NAME}",
+                    onClick = { subScreen = SettingsSubScreen.ABOUT },
+                    testTagName = "settings_nav_about"
+                )
+
+                Spacer(modifier = Modifier.height(18.dp))
             }
         }
 
-        // 2. Background Connection & Battery Optimization Card
-        Card(
-            shape = MaterialTheme.shapes.large,
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-        ) {
-            Column(modifier = Modifier.padding(14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Filled.BatteryChargingFull,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(R.string.battery_section),
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                }
+        SettingsSubScreen.EDIT_PROFILE -> {
+            ProfileScreen(
+                identity = identity,
+                onSaveProfile = onSaveProfile,
+                onNotify = onNotify,
+                showBackButton = true,
+                onBack = { subScreen = SettingsSubScreen.ROOT }
+            )
+        }
 
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onToggleBackgroundConnection(!identity.backgroundConnectionEnabled) },
-                    verticalAlignment = Alignment.CenterVertically
+        SettingsSubScreen.BACKGROUND -> {
+            SettingsSubScreenScaffold(
+                title = stringResource(R.string.settings_background_title),
+                onBack = { subScreen = SettingsSubScreen.ROOT }
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    tonalElevation = 0.dp,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.bg_conn_title),
-                            style = MaterialTheme.typography.titleSmall
-                        )
-                        Text(
-                            text = stringResource(R.string.bg_conn_desc),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Switch(
-                        checked = identity.backgroundConnectionEnabled,
-                        onCheckedChange = onToggleBackgroundConnection,
-                        modifier = Modifier.testTag("settings_bg_connection_switch")
-                    )
-                }
-
-                HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.battery_opt_title),
-                            style = MaterialTheme.typography.titleSmall
-                        )
-                        Text(
-                            text = if (isIgnoringBattery) {
-                                stringResource(R.string.battery_opt_ignored)
-                            } else {
-                                stringResource(R.string.battery_opt_active)
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (isIgnoringBattery) OnlineEmerald else WarningAmber
-                        )
-                    }
-                    if (!isIgnoringBattery) {
-                        Spacer(modifier = Modifier.width(8.dp))
-                        OutlinedButton(
-                            onClick = {
-                                AppIconManager.suppressNextFlush()
-                                NetworkUtils.openBatteryOptimizationRequest(context)
-                            },
-                            shape = MaterialTheme.shapes.small,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            modifier = Modifier.testTag("settings_battery_disable_button")
-                        ) {
-                            Text(
-                                text = stringResource(R.string.battery_opt_disable_btn),
-                                maxLines = 1,
-                                softWrap = false
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Filled.BatteryChargingFull,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
                             )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = stringResource(R.string.battery_section),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onToggleBackgroundConnection(!identity.backgroundConnectionEnabled) }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.bg_conn_title),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = stringResource(R.string.bg_conn_desc),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Switch(
+                                checked = identity.backgroundConnectionEnabled,
+                                onCheckedChange = onToggleBackgroundConnection,
+                                modifier = Modifier.testTag("settings_bg_connection_switch")
+                            )
+                        }
+
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
+                            modifier = Modifier.padding(vertical = 12.dp)
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.battery_opt_title),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = if (isIgnoringBattery) {
+                                        stringResource(R.string.battery_opt_ignored)
+                                    } else {
+                                        stringResource(R.string.battery_opt_active)
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (isIgnoringBattery) OnlineEmerald else WarningAmber
+                                )
+                            }
+                            if (!isIgnoringBattery) {
+                                Spacer(modifier = Modifier.width(8.dp))
+                                OutlinedButton(
+                                    onClick = {
+                                        AppIconManager.suppressNextFlush()
+                                        NetworkUtils.openBatteryOptimizationRequest(context)
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                    modifier = Modifier.testTag("settings_battery_disable_button")
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.battery_opt_disable_btn),
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
         }
 
-        // 3. Appearance & Palette Card
-        Card(
-            shape = MaterialTheme.shapes.large,
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-        ) {
-            Column(modifier = Modifier.padding(14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = if (identity.themeMode == ThemeMode.DARK) {
-                            Icons.Filled.DarkMode
-                        } else {
-                            Icons.Filled.LightMode
-                        },
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(R.string.theme_section),
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                val themeEntries = listOf(
-                    ThemeMode.SYSTEM to stringResource(R.string.theme_auto),
-                    ThemeMode.LIGHT to stringResource(R.string.theme_light),
-                    ThemeMode.DARK to stringResource(R.string.theme_dark)
-                )
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    themeEntries.forEachIndexed { idx, (mode, label) ->
-                        SegmentedButton(
-                            selected = identity.themeMode == mode,
-                            onClick = { onChangeTheme(mode) },
-                            shape = SegmentedButtonDefaults.itemShape(
-                                index = idx,
-                                count = themeEntries.size
-                            ),
-                            modifier = Modifier.testTag("settings_theme_${mode.name.lowercase()}")
-                        ) {
-                            Text(
-                                text = label,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-                val activePaletteName = paletteDisplayName(identity.themePalette)
-                val themeChevronRotation by animateFloatAsState(
-                    targetValue = if (themeExpanded) 180f else 0f,
-                    label = "themeChevronRotation"
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(MaterialTheme.shapes.small)
-                        .minimumInteractiveComponentSize()
-                        .clickable { themeExpanded = !themeExpanded }
-                        .padding(vertical = 8.dp)
-                        .testTag("settings_theme_expand_button")
+        SettingsSubScreen.APPEARANCE -> {
+            SettingsSubScreenScaffold(
+                title = stringResource(R.string.settings_appearance_title),
+                onBack = { subScreen = SettingsSubScreen.ROOT }
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    tonalElevation = 0.dp,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.Palette,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(R.string.theme_palette_label),
-                        style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer
-                    ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
                         Text(
-                            text = if (identity.themePalette == ThemePalette.PURPLE) {
-                                "$activePaletteName · ${stringResource(R.string.palette_default_badge)}"
-                            } else {
-                                activePaletteName
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            text = stringResource(R.string.theme_section),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
                         )
-                    }
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Icon(
-                        imageVector = Icons.Filled.KeyboardArrowDown,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .size(20.dp)
-                            .rotate(themeChevronRotation)
-                    )
-                }
 
-                AnimatedVisibility(
-                    visible = themeExpanded,
-                    enter = expandVertically() + fadeIn(),
-                    exit = shrinkVertically() + fadeOut()
-                ) {
-                    Column {
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        val themeEntries = listOf(
+                            ThemeMode.SYSTEM to stringResource(R.string.theme_auto),
+                            ThemeMode.LIGHT to stringResource(R.string.theme_light),
+                            ThemeMode.DARK to stringResource(R.string.theme_dark)
+                        )
+                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                            themeEntries.forEachIndexed { idx, (mode, label) ->
+                                SegmentedButton(
+                                    selected = identity.themeMode == mode,
+                                    onClick = { onChangeTheme(mode) },
+                                    shape = SegmentedButtonDefaults.itemShape(
+                                        index = idx,
+                                        count = themeEntries.size
+                                    ),
+                                    modifier = Modifier.testTag("settings_theme_${mode.name.lowercase()}")
+                                ) {
+                                    Text(
+                                        text = label,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        Text(
+                            text = stringResource(R.string.theme_palette_label),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+
+                        Spacer(modifier = Modifier.height(10.dp))
 
                         FlowRow(
                             modifier = Modifier.fillMaxWidth(),
@@ -493,9 +649,7 @@ fun SettingsScreen(
                                         .widthIn(min = 68.dp)
                                         .clip(MaterialTheme.shapes.small)
                                         .minimumInteractiveComponentSize()
-                                        .semantics {
-                                            selected = isSelected
-                                        }
+                                        .semantics { selected = isSelected }
                                         .clickable(
                                             role = Role.RadioButton,
                                             onClickLabel = label
@@ -568,7 +722,7 @@ fun SettingsScreen(
                         }
 
                         Spacer(modifier = Modifier.height(12.dp))
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
                         Spacer(modifier = Modifier.height(10.dp))
 
                         Row(
@@ -583,7 +737,8 @@ fun SettingsScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = stringResource(R.string.theme_advanced_title),
-                                    style = MaterialTheme.typography.titleSmall
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
                                     text = stringResource(R.string.theme_advanced_desc),
@@ -599,10 +754,11 @@ fun SettingsScreen(
                             )
                         }
 
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(12.dp))
 
+                        // Live chat bubble preview
                         Surface(
-                            shape = MaterialTheme.shapes.medium,
+                            shape = RoundedCornerShape(14.dp),
                             color = MaterialTheme.colorScheme.background,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier.fillMaxWidth()
@@ -613,8 +769,8 @@ fun SettingsScreen(
                             ) {
                                 Surface(
                                     shape = RoundedCornerShape(14.dp, 14.dp, 14.dp, 4.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    tonalElevation = 1.dp
+                                    color = MaterialTheme.colorScheme.surfaceContainer,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
                                 ) {
                                     Text(
                                         text = stringResource(R.string.theme_preview_incoming),
@@ -631,24 +787,13 @@ fun SettingsScreen(
                                         shape = RoundedCornerShape(14.dp, 14.dp, 4.dp, 14.dp),
                                         color = MaterialTheme.colorScheme.primaryContainer
                                     ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        Text(
+                                            text = "${stringResource(R.string.theme_preview_outgoing)} · ${stringResource(R.string.msg_status_read)}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            fontWeight = FontWeight.Medium,
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                        ) {
-                                            Text(
-                                                text = stringResource(R.string.theme_preview_outgoing),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                fontWeight = FontWeight.Medium
-                                            )
-                                            Icon(
-                                                imageVector = Icons.Filled.DoneAll,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(14.dp)
-                                            )
-                                        }
+                                        )
                                     }
                                 }
                             }
@@ -658,95 +803,59 @@ fun SettingsScreen(
             }
         }
 
-        // 4. Language Card (Expandable)
-        Card(
-            shape = MaterialTheme.shapes.large,
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-        ) {
-            Column(modifier = Modifier.padding(14.dp)) {
-                val activeLanguageName = if (identity.language == AppLanguage.SYSTEM) {
-                    stringResource(R.string.language_system)
-                } else {
-                    identity.language.nativeName
-                }
-                val languageChevronRotation by animateFloatAsState(
-                    targetValue = if (languageExpanded) 180f else 0f,
-                    label = "languageChevronRotation"
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(MaterialTheme.shapes.small)
-                        .minimumInteractiveComponentSize()
-                        .clickable { languageExpanded = !languageExpanded }
-                        .testTag("settings_language_expand_button")
+        SettingsSubScreen.LANGUAGE -> {
+            SettingsSubScreenScaffold(
+                title = stringResource(R.string.language_section),
+                onBack = { subScreen = SettingsSubScreen.ROOT }
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    tonalElevation = 0.dp,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.Language,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(R.string.language_section),
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer
-                    ) {
-                        Text(
-                            text = activeLanguageName,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Icon(
-                        imageVector = Icons.Filled.KeyboardArrowDown,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .size(20.dp)
-                            .rotate(languageChevronRotation)
-                    )
-                }
-
-                AnimatedVisibility(
-                    visible = languageExpanded,
-                    enter = expandVertically() + fadeIn(),
-                    exit = shrinkVertically() + fadeOut()
-                ) {
-                    Column {
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            AppLanguage.entries.forEach { lang ->
-                                val label = if (lang == AppLanguage.SYSTEM) {
-                                    stringResource(R.string.language_system)
-                                } else {
-                                    lang.nativeName
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        AppLanguage.entries.forEachIndexed { idx, lang ->
+                            val isSelected = identity.language == lang
+                            val label = if (lang == AppLanguage.SYSTEM) {
+                                stringResource(R.string.language_system)
+                            } else {
+                                lang.nativeName
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .minimumInteractiveComponentSize()
+                                    .clickable { onChangeLanguage(lang) }
+                                    .padding(horizontal = 16.dp, vertical = 14.dp)
+                                    .testTag("settings_lang_${lang.code}"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isSelected) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    }
+                                )
+                                if (isSelected) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Check,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
                                 }
-                                FilterChip(
-                                    selected = identity.language == lang,
-                                    onClick = { onChangeLanguage(lang) },
-                                    label = {
-                                        Text(
-                                            text = label,
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
-                                    },
-                                    modifier = Modifier.testTag("settings_lang_${lang.code}")
+                            }
+                            if (idx < AppLanguage.entries.lastIndex) {
+                                HorizontalDivider(
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                                    modifier = Modifier.padding(horizontal = 16.dp)
                                 )
                             }
                         }
@@ -755,224 +864,192 @@ fun SettingsScreen(
             }
         }
 
-        // 5. Network Interfaces, Bridge Mode & TCP Port Card (Expandable)
-        Card(
-            shape = MaterialTheme.shapes.large,
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-        ) {
-            Column(modifier = Modifier.padding(14.dp)) {
-                val networkChevronRotation by animateFloatAsState(
-                    targetValue = if (networkExpanded) 180f else 0f,
-                    label = "networkChevronRotation"
+        SettingsSubScreen.NETWORK -> {
+            var portInput by rememberSaveable(identity.listenPort) {
+                mutableStateOf(identity.listenPort.toString())
+            }
+            val (irohBadgeText, irohBadgeColor) = when (irohStatus.state) {
+                IrohRelayState.ONLINE -> stringResource(R.string.iroh_status_online) to OnlineEmerald
+                IrohRelayState.STARTING -> stringResource(R.string.iroh_status_starting) to WarningAmber
+                IrohRelayState.ERROR -> stringResource(R.string.iroh_status_error) to MaterialTheme.colorScheme.error
+                IrohRelayState.DISABLED -> stringResource(R.string.iroh_status_disabled) to MaterialTheme.colorScheme.onSurfaceVariant
+            }
+
+            SettingsSubScreenScaffold(
+                title = stringResource(R.string.settings_network_title),
+                onBack = { subScreen = SettingsSubScreen.ROOT }
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_addresses_header, boundPort).uppercase(),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp)
                 )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(MaterialTheme.shapes.small)
-                        .minimumInteractiveComponentSize()
-                        .clickable { networkExpanded = !networkExpanded }
-                        .testTag("settings_network_expand_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Lan,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(R.string.network_section),
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = if (identity.bridgeEnabled) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
-                        }
-                    ) {
-                        Text(
-                            text = if (identity.bridgeEnabled) {
-                                "${stringResource(R.string.bridge_badge)} · :$boundPort"
-                            } else {
-                                ":$boundPort"
-                            },
-                            fontFamily = JetBrainsMonoFontFamily,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (identity.bridgeEnabled) {
-                                MaterialTheme.colorScheme.onPrimaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Icon(
-                        imageVector = Icons.Filled.KeyboardArrowDown,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .size(20.dp)
-                            .rotate(networkChevronRotation)
-                    )
-                }
 
-                AnimatedVisibility(
-                    visible = networkExpanded,
-                    enter = expandVertically() + fadeIn(),
-                    exit = shrinkVertically() + fadeOut()
-                ) {
-                    Column {
-                        Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
-                        endpoints.forEach { ep ->
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    tonalElevation = 0.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
+                        endpoints.forEachIndexed { idx, ep ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(vertical = 3.dp),
+                                    .padding(vertical = 10.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
                                     text = ep.kind.badge,
-                                    style = MaterialTheme.typography.bodySmall,
+                                    style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Text(
                                     text = "${ep.ipAddress}:$boundPort",
                                     fontFamily = JetBrainsMonoFontFamily,
-                                    style = MaterialTheme.typography.labelSmall,
+                                    style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
-                        }
-
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(MaterialTheme.shapes.small)
-                                .minimumInteractiveComponentSize()
-                                .clickable { onToggleBridgeMode(!identity.bridgeEnabled) }
-                                .padding(vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = stringResource(R.string.bridge_mode_title),
-                                    style = MaterialTheme.typography.titleSmall
-                                )
-                                Text(
-                                    text = stringResource(R.string.bridge_mode_desc),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Switch(
-                                checked = identity.bridgeEnabled,
-                                onCheckedChange = onToggleBridgeMode,
-                                modifier = Modifier.testTag("settings_bridge_switch")
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        Surface(
-                            shape = MaterialTheme.shapes.medium,
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("settings_wireguard_vpn_note")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.Top
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Info,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier
-                                        .padding(top = 2.dp)
-                                        .size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(
-                                        text = stringResource(R.string.wireguard_vpn_note_title),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.wireguard_vpn_note_desc),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
+                            if (idx < endpoints.lastIndex) {
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
                             }
                         }
 
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
-
-                        // Iroh Relay subsection (Public / Private / Off)
-                        val copiedMsg = stringResource(R.string.msg_copied)
-                        val (irohBadgeText, irohBadgeColor) = when (irohStatus.state) {
-                            IrohRelayState.ONLINE -> stringResource(R.string.iroh_status_online) to OnlineEmerald
-                            IrohRelayState.STARTING -> stringResource(R.string.iroh_status_starting) to WarningAmber
-                            IrohRelayState.ERROR -> stringResource(R.string.iroh_status_error) to MaterialTheme.colorScheme.error
-                            IrohRelayState.DISABLED -> stringResource(R.string.iroh_status_disabled) to MaterialTheme.colorScheme.onSurfaceVariant
+                        if (endpoints.isNotEmpty()) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
                         }
+
+                        Spacer(modifier = Modifier.height(10.dp))
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Filled.Public,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = stringResource(R.string.iroh_mode_section),
-                                    style = MaterialTheme.typography.titleSmall
-                                )
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = irohBadgeColor.copy(alpha = 0.14f),
-                                modifier = Modifier.testTag("settings_iroh_status_badge")
+                            OutlinedTextField(
+                                value = portInput,
+                                onValueChange = { portInput = it.filter { ch -> ch.isDigit() }.take(5) },
+                                label = { Text(stringResource(R.string.tcp_port_label)) },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("settings_port_input")
+                            )
+                            Button(
+                                onClick = { onUpdateListenPort(portInput) },
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                                modifier = Modifier
+                                    .defaultMinSize(minWidth = 88.dp)
+                                    .height(52.dp)
+                                    .testTag("settings_apply_port_button")
                             ) {
                                 Text(
-                                    text = irohBadgeText,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = irohBadgeColor,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    text = stringResource(R.string.apply_btn),
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = stringResource(R.string.iroh_mode_desc),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        Spacer(modifier = Modifier.height(10.dp))
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    tonalElevation = 0.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onToggleBridgeMode(!identity.bridgeEnabled) }
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.bridge_mode_title),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = stringResource(R.string.settings_bridge_short_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Switch(
+                            checked = identity.bridgeEnabled,
+                            onCheckedChange = onToggleBridgeMode,
+                            modifier = Modifier.testTag("settings_bridge_switch")
                         )
+                    }
+                }
 
-                        Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(20.dp))
 
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = stringResource(R.string.iroh_mode_section).uppercase(),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = irohBadgeColor.copy(alpha = 0.14f),
+                        modifier = Modifier.testTag("settings_iroh_status_badge")
+                    ) {
+                        Text(
+                            text = irohBadgeText,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = irohBadgeColor,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    tonalElevation = 0.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
                         val irohModes = listOf(
                             IrohRelayMode.PUBLIC to stringResource(R.string.iroh_mode_public),
                             IrohRelayMode.PRIVATE to stringResource(R.string.iroh_mode_private),
@@ -1005,13 +1082,13 @@ fun SettingsScreen(
                         }
 
                         if (identity.irohRelayMode == IrohRelayMode.PUBLIC) {
-                            Spacer(modifier = Modifier.height(10.dp))
+                            Spacer(modifier = Modifier.height(12.dp))
                             Text(
-                                text = stringResource(R.string.iroh_public_server_label),
+                                text = stringResource(R.string.settings_iroh_server_label),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Spacer(modifier = Modifier.height(4.dp))
+                            Spacer(modifier = Modifier.height(6.dp))
                             FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1042,7 +1119,7 @@ fun SettingsScreen(
                             var privateRelayInput by rememberSaveable(identity.irohPrivateRelayUrl) {
                                 mutableStateOf(identity.irohPrivateRelayUrl)
                             }
-                            Spacer(modifier = Modifier.height(10.dp))
+                            Spacer(modifier = Modifier.height(12.dp))
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -1054,14 +1131,14 @@ fun SettingsScreen(
                                     label = { Text(stringResource(R.string.iroh_private_url_label)) },
                                     placeholder = { Text(stringResource(R.string.iroh_private_url_hint)) },
                                     singleLine = true,
-                                    shape = MaterialTheme.shapes.medium,
+                                    shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier
                                         .weight(1f)
                                         .testTag("settings_iroh_private_input")
                                 )
                                 Button(
                                     onClick = { onSaveIrohPrivateRelay(privateRelayInput) },
-                                    shape = MaterialTheme.shapes.medium,
+                                    shape = RoundedCornerShape(12.dp),
                                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                                     modifier = Modifier
                                         .defaultMinSize(minWidth = 88.dp)
@@ -1080,132 +1157,96 @@ fun SettingsScreen(
                         if (identity.irohRelayMode != IrohRelayMode.DISABLED) {
                             val localEndpointId = irohStatus.endpointId.ifBlank { identity.irohEndpointId }
                             val activeRelayUrl = irohStatus.activeRelayUrl.ifBlank { irohStatus.configuredRelayUrl }
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Surface(
-                                shape = MaterialTheme.shapes.medium,
-                                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                modifier = Modifier.fillMaxWidth()
+                            Spacer(modifier = Modifier.height(12.dp))
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Column(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = stringResource(R.string.iroh_your_id_label),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                            Text(
-                                                text = localEndpointId.ifBlank { "—" },
-                                                fontFamily = JetBrainsMonoFontFamily,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.primary,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                        if (localEndpointId.isNotBlank()) {
-                                            IconButton(
-                                                onClick = {
-                                                    val payload = if (
-                                                        identity.irohRelayMode == IrohRelayMode.PRIVATE &&
-                                                        activeRelayUrl.isNotBlank()
-                                                    ) {
-                                                        "$localEndpointId@$activeRelayUrl"
-                                                    } else {
-                                                        localEndpointId
-                                                    }
-                                                    clipboard.copyText("Chatso Iroh ID", payload)
-                                                    onNotify(copiedMsg)
-                                                },
-                                                modifier = Modifier
-                                                    .minimumInteractiveComponentSize()
-                                                    .testTag("settings_iroh_copy_id_button")
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(R.string.iroh_your_id_label),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = localEndpointId.ifBlank { "—" },
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (localEndpointId.isNotBlank()) {
+                                    IconButton(
+                                        onClick = {
+                                            val payload = if (
+                                                identity.irohRelayMode == IrohRelayMode.PRIVATE &&
+                                                activeRelayUrl.isNotBlank()
                                             ) {
-                                                Icon(
-                                                    imageVector = Icons.Filled.ContentCopy,
-                                                    contentDescription = stringResource(R.string.copy_btn),
-                                                    modifier = Modifier.size(18.dp)
-                                                )
+                                                "$localEndpointId@$activeRelayUrl"
+                                            } else {
+                                                localEndpointId
                                             }
-                                        }
-                                        OutlinedButton(
-                                            onClick = onReconnectIroh,
-                                            shape = MaterialTheme.shapes.small,
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                            modifier = Modifier
-                                                .minimumInteractiveComponentSize()
-                                                .testTag("settings_iroh_reconnect_button")
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Filled.Refresh,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(14.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text(
-                                                text = stringResource(R.string.iroh_reconnect_btn),
-                                                maxLines = 1,
-                                                softWrap = false
-                                            )
-                                        }
-                                    }
-                                    if (activeRelayUrl.isNotBlank()) {
-                                        Text(
-                                            text = "${stringResource(R.string.iroh_active_relay_label)}: $activeRelayUrl",
-                                            fontFamily = JetBrainsMonoFontFamily,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    if (irohStatus.state == IrohRelayState.ERROR && irohStatus.errorMessage.isNotBlank()) {
-                                        Text(
-                                            text = irohStatus.errorMessage,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.error
+                                            clipboard.copyText("Chatso Iroh ID", payload)
+                                            onNotify(copiedMsg)
+                                        },
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("settings_iroh_copy_id_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.ContentCopy,
+                                            contentDescription = stringResource(R.string.copy_btn),
+                                            modifier = Modifier.size(18.dp)
                                         )
                                     }
                                 }
                             }
-                        }
 
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedTextField(
-                                value = portInput,
-                                onValueChange = { portInput = it.filter { ch -> ch.isDigit() }.take(5) },
-                                label = { Text(stringResource(R.string.tcp_port_label)) },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                shape = MaterialTheme.shapes.medium,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("settings_port_input")
-                            )
-                            Button(
-                                onClick = { onUpdateListenPort(portInput) },
-                                shape = MaterialTheme.shapes.medium,
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                                modifier = Modifier
-                                    .defaultMinSize(minWidth = 88.dp)
-                                    .height(52.dp)
-                                    .testTag("settings_apply_port_button")
-                            ) {
+                            if (activeRelayUrl.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = stringResource(R.string.apply_btn),
+                                    text = "${stringResource(R.string.iroh_active_relay_label)}: $activeRelayUrl",
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (irohStatus.state == IrohRelayState.ERROR && irohStatus.errorMessage.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = irohStatus.errorMessage,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            OutlinedButton(
+                                onClick = onReconnectIroh,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(44.dp)
+                                    .testTag("settings_iroh_reconnect_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Refresh,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = stringResource(R.string.settings_iroh_reconnect_full),
                                     maxLines = 1,
                                     softWrap = false
                                 )
@@ -1213,210 +1254,344 @@ fun SettingsScreen(
                         }
                     }
                 }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    tonalElevation = 0.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_wireguard_vpn_note")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_wireguard_question),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_wireguard_short_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             }
         }
 
-        // 6. Consolidated About, Updates, Licenses & Discreet Developer Mode Card
-        Card(
-            shape = MaterialTheme.shapes.large,
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            modifier = Modifier.testTag("settings_about_section_card")
-        ) {
-            Column(modifier = Modifier.padding(14.dp)) {
-                // About
-                Column(modifier = Modifier.testTag("settings_about_card")) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Filled.Info,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = stringResource(R.string.about_section),
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Text(
-                        text = stringResource(R.string.app_name),
-                        style = MaterialTheme.typography.titleSmall
-                    )
-                    Text(
-                        text = stringResource(
-                            R.string.about_version_label,
-                            BuildConfig.VERSION_NAME,
-                            BuildConfig.VERSION_CODE
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontFamily = JetBrainsMonoFontFamily
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = stringResource(R.string.about_app_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
-
-                // Updates
-                Row(
+        SettingsSubScreen.ABOUT -> {
+            SettingsSubScreenScaffold(
+                title = stringResource(R.string.about_section),
+                onBack = { subScreen = SettingsSubScreen.ROOT }
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    tonalElevation = 0.dp,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("settings_updates_card"),
-                    verticalAlignment = Alignment.CenterVertically
+                        .testTag("settings_about_section_card")
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.SystemUpdate,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.updates_only_section),
-                            style = MaterialTheme.typography.titleSmall
-                        )
-                        Text(
-                            text = stringResource(R.string.current_version_label, BuildConfig.VERSION_NAME),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    OutlinedButton(
-                        onClick = onCheckUpdates,
-                        enabled = !isCheckingUpdates,
-                        shape = MaterialTheme.shapes.small,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        modifier = Modifier.testTag("settings_check_updates_button")
-                    ) {
-                        if (isCheckingUpdates) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(14.dp),
-                                strokeWidth = 2.dp
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Column(modifier = Modifier.testTag("settings_about_card")) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Filled.Info,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = stringResource(R.string.app_name),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = stringResource(R.string.checking_updates),
-                                maxLines = 1,
-                                softWrap = false
+                                text = stringResource(
+                                    R.string.about_version_label,
+                                    BuildConfig.VERSION_NAME,
+                                    BuildConfig.VERSION_CODE
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontFamily = JetBrainsMonoFontFamily
                             )
-                        } else {
+                            Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = stringResource(R.string.check_updates_btn),
-                                maxLines = 1,
-                                softWrap = false
+                                text = stringResource(R.string.about_app_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                    }
-                }
 
-                HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
-
-                // Open Source Licenses
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(MaterialTheme.shapes.small)
-                        .minimumInteractiveComponentSize()
-                        .clickable { showLicensesDialog = true }
-                        .padding(vertical = 4.dp)
-                        .testTag("settings_licenses_card"),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Description,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.licenses_section),
-                            style = MaterialTheme.typography.titleSmall
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
+                            modifier = Modifier.padding(vertical = 12.dp)
                         )
-                        Text(
-                            text = stringResource(R.string.open_source_licenses_desc),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
 
-                HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
-
-                // Discreet Developer Mode toggle
-                Column(modifier = Modifier.testTag("settings_dev_mode_card")) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(MaterialTheme.shapes.small)
-                            .minimumInteractiveComponentSize()
-                            .clickable { onToggleDevMode(!identity.devModeEnabled) }
-                            .padding(vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = stringResource(R.string.dev_mode_section),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Switch(
-                            checked = identity.devModeEnabled,
-                            onCheckedChange = onToggleDevMode,
-                            modifier = Modifier.testTag("settings_dev_mode_switch")
-                        )
-                    }
-
-                    AnimatedVisibility(
-                        visible = identity.devModeEnabled,
-                        enter = expandVertically() + fadeIn(),
-                        exit = shrinkVertically() + fadeOut()
-                    ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(MaterialTheme.shapes.small)
-                                .minimumInteractiveComponentSize()
-                                .clickable(onClick = onOpenDevTools)
-                                .padding(vertical = 6.dp)
-                                .testTag("settings_open_dev_tools"),
+                                .testTag("settings_updates_card"),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = stringResource(R.string.dev_mode_open_tools),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.weight(1f)
+                            Icon(
+                                imageVector = Icons.Filled.SystemUpdate,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
                             )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.updates_only_section),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = stringResource(R.string.current_version_label, BuildConfig.VERSION_NAME),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            OutlinedButton(
+                                onClick = onCheckUpdates,
+                                enabled = !isCheckingUpdates,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier.testTag("settings_check_updates_button")
+                            ) {
+                                if (isCheckingUpdates) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(14.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = stringResource(R.string.checking_updates),
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                } else {
+                                    Text(
+                                        text = stringResource(R.string.check_updates_btn),
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                        }
+
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
+                            modifier = Modifier.padding(vertical = 12.dp)
+                        )
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .minimumInteractiveComponentSize()
+                                .clickable { showLicensesDialog = true }
+                                .padding(vertical = 4.dp)
+                                .testTag("settings_licenses_card"),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Description,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.licenses_section),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = stringResource(R.string.open_source_licenses_desc),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                        }
+
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
+                            modifier = Modifier.padding(vertical = 10.dp)
+                        )
+
+                        Column(modifier = Modifier.testTag("settings_dev_mode_card")) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .minimumInteractiveComponentSize()
+                                    .clickable { onToggleDevMode(!identity.devModeEnabled) }
+                                    .padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.dev_mode_section),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Switch(
+                                    checked = identity.devModeEnabled,
+                                    onCheckedChange = onToggleDevMode,
+                                    modifier = Modifier.testTag("settings_dev_mode_switch")
+                                )
+                            }
+
+                            AnimatedVisibility(
+                                visible = identity.devModeEnabled,
+                                enter = expandVertically() + fadeIn(),
+                                exit = shrinkVertically() + fadeOut()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .minimumInteractiveComponentSize()
+                                        .clickable(onClick = onOpenDevTools)
+                                        .padding(vertical = 6.dp)
+                                        .testTag("settings_open_dev_tools"),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.dev_mode_open_tools),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
         }
+    }
+}
 
-        Spacer(modifier = Modifier.height(16.dp))
+@Composable
+private fun SettingsRootNavRow(
+    title: String,
+    subtitle: String,
+    subtitleColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    onClick: () -> Unit,
+    testTagName: String
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .minimumInteractiveComponentSize()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 14.dp)
+            .testTag(testTagName),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = subtitleColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp)
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SettingsSubScreenScaffold(
+    title: String,
+    onBack: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        TopAppBar(
+            title = {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
+            navigationIcon = {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("settings_subscreen_back")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = stringResource(R.string.cd_back)
+                    )
+                }
+            },
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = MaterialTheme.colorScheme.background,
+                titleContentColor = MaterialTheme.colorScheme.onBackground
+            ),
+            windowInsets = WindowInsets(0, 0, 0, 0)
+        )
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+        ) {
+            content()
+            Spacer(modifier = Modifier.height(16.dp))
+        }
     }
 }
 

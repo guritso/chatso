@@ -876,88 +876,96 @@ class ExampleRobolectricTest {
     @Test
     fun `theme palette defaults to purple persists selection advanced mode and switches app icon`() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val store = LocalIdentityStore(context)
+        val dsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val dsFile = File(context.cacheDir, "theme_palette_test_${System.nanoTime()}.preferences_pb")
+        val ds = androidx.datastore.preferences.core.PreferenceDataStoreFactory.create(scope = dsScope) { dsFile }
+        val store = LocalIdentityStore(context, ds)
 
-        assertEquals(ThemePalette.PURPLE, store.getSnapshot().themePalette)
-        assertFalse(store.getSnapshot().themeAdvanced)
-        assertEquals(12, ThemePalette.entries.size)
-        assertEquals("1.2.2", BuildConfig.VERSION_NAME)
-        assertEquals(14, BuildConfig.VERSION_CODE)
+        try {
+            assertEquals(ThemePalette.PURPLE, store.getSnapshot().themePalette)
+            assertFalse(store.getSnapshot().themeAdvanced)
+            assertEquals(12, ThemePalette.entries.size)
+            assertEquals("1.2.7", BuildConfig.VERSION_NAME)
+            assertEquals(19, BuildConfig.VERSION_CODE)
 
-        val lightPrimaries = ThemePalette.entries.map { palette ->
-            store.setThemePalette(palette)
-            assertEquals(palette, store.getSnapshot().themePalette)
-            val scheme = buildChatsoColorScheme(darkTheme = false, palette = palette, advanced = false)
-            assertEquals(palette.spec().light.primary, scheme.primary)
-            scheme.primary
-        }.toSet()
+            val lightPrimaries = ThemePalette.entries.map { palette ->
+                store.setThemePalette(palette)
+                assertEquals(palette, store.getSnapshot().themePalette)
+                val scheme = buildChatsoColorScheme(darkTheme = false, palette = palette, advanced = false)
+                assertEquals(palette.spec().light.primary, scheme.primary)
+                scheme.primary
+            }.toSet()
 
-        assertEquals(ThemePalette.entries.size, lightPrimaries.size)
+            assertEquals(ThemePalette.entries.size, lightPrimaries.size)
 
-        val darkPrimaries = ThemePalette.entries.map { palette ->
-            val scheme = buildChatsoColorScheme(darkTheme = true, palette = palette, advanced = false)
-            // Verify dark background is elevated charcoal rather than harsh near-black
-            assertTrue(scheme.background.red >= 0.09f)
-            scheme.primary
-        }.toSet()
-        assertEquals(ThemePalette.entries.size, darkPrimaries.size)
+            val darkPrimaries = ThemePalette.entries.map { palette ->
+                val scheme = buildChatsoColorScheme(darkTheme = true, palette = palette, advanced = false)
+                // Verify dark background is elevated charcoal rather than harsh near-black
+                assertTrue(scheme.background.red >= 0.09f)
+                scheme.primary
+            }.toSet()
+            assertEquals(ThemePalette.entries.size, darkPrimaries.size)
 
-        // Verify advanced mode tints backgrounds, surfaces, and secondary colors
-        store.setThemeAdvanced(true)
-        assertTrue(store.getSnapshot().themeAdvanced)
-        val basicDark = buildChatsoColorScheme(darkTheme = true, palette = ThemePalette.ORANGE, advanced = false)
-        val advDark = buildChatsoColorScheme(darkTheme = true, palette = ThemePalette.ORANGE, advanced = true)
-        assertTrue(basicDark.background != advDark.background)
-        assertTrue(basicDark.surface != advDark.surface)
-        assertTrue(basicDark.secondaryContainer != advDark.secondaryContainer)
+            // Verify advanced mode tints backgrounds, surfaces, and secondary colors
+            store.setThemeAdvanced(true)
+            assertTrue(store.getSnapshot().themeAdvanced)
+            val basicDark = buildChatsoColorScheme(darkTheme = true, palette = ThemePalette.ORANGE, advanced = false)
+            val advDark = buildChatsoColorScheme(darkTheme = true, palette = ThemePalette.ORANGE, advanced = true)
+            assertTrue(basicDark.background != advDark.background)
+            assertTrue(basicDark.surface != advDark.surface)
+            assertTrue(basicDark.secondaryContainer != advDark.secondaryContainer)
 
-        // Verify default icon is dark-navy DEFAULT_ALIAS_CLASS when full theme is OFF,
-        // and switches to the palette alias only when full theme is ON + background flush runs
-        assertEquals(
-            AppIconManager.DEFAULT_ALIAS_CLASS,
-            AppIconManager.resolveTargetAlias(ThemePalette.PURPLE, fullThemeEnabled = false)
-        )
-        assertEquals(
-            AppIconManager.DEFAULT_ALIAS_CLASS,
-            AppIconManager.resolveTargetAlias(ThemePalette.ORANGE, fullThemeEnabled = false)
-        )
-        assertEquals(
-            ThemePalette.PURPLE.aliasClassName,
-            AppIconManager.resolveTargetAlias(ThemePalette.PURPLE, fullThemeEnabled = true)
-        )
+            // Verify default icon is dark-navy DEFAULT_ALIAS_CLASS when full theme is OFF,
+            // and switches to the palette alias only when full theme is ON + background flush runs
+            assertEquals(
+                AppIconManager.DEFAULT_ALIAS_CLASS,
+                AppIconManager.resolveTargetAlias(ThemePalette.PURPLE, fullThemeEnabled = false)
+            )
+            assertEquals(
+                AppIconManager.DEFAULT_ALIAS_CLASS,
+                AppIconManager.resolveTargetAlias(ThemePalette.ORANGE, fullThemeEnabled = false)
+            )
+            assertEquals(
+                ThemePalette.PURPLE.aliasClassName,
+                AppIconManager.resolveTargetAlias(ThemePalette.PURPLE, fullThemeEnabled = true)
+            )
 
-        AppIconManager.applyAlias(context, AppIconManager.DEFAULT_ALIAS_CLASS)
-        AppIconManager.clearTemporarySuppression()
-        AppIconManager.scheduleIconSync(ThemePalette.ORANGE, fullThemeEnabled = false)
-        AppIconManager.flushPendingIconIfNeeded(context)
-        assertTrue(AppIconManager.isDefaultIconActive(context))
-        assertFalse(AppIconManager.isPaletteIconActive(context, ThemePalette.ORANGE))
+            AppIconManager.applyAlias(context, AppIconManager.DEFAULT_ALIAS_CLASS)
+            AppIconManager.clearTemporarySuppression()
+            AppIconManager.scheduleIconSync(ThemePalette.ORANGE, fullThemeEnabled = false)
+            AppIconManager.flushPendingIconIfNeeded(context)
+            assertTrue(AppIconManager.isDefaultIconActive(context))
+            assertFalse(AppIconManager.isPaletteIconActive(context, ThemePalette.ORANGE))
 
-        AppIconManager.scheduleIconSync(ThemePalette.ORANGE, fullThemeEnabled = true)
-        // Still default dark-navy icon while in foreground until background flush runs
-        assertTrue(AppIconManager.isDefaultIconActive(context))
-        AppIconManager.flushPendingIconIfNeeded(context)
-        assertTrue(AppIconManager.isPaletteIconActive(context, ThemePalette.ORANGE))
-        assertFalse(AppIconManager.isDefaultIconActive(context))
+            AppIconManager.scheduleIconSync(ThemePalette.ORANGE, fullThemeEnabled = true)
+            // Still default dark-navy icon while in foreground until background flush runs
+            assertTrue(AppIconManager.isDefaultIconActive(context))
+            AppIconManager.flushPendingIconIfNeeded(context)
+            assertTrue(AppIconManager.isPaletteIconActive(context, ThemePalette.ORANGE))
+            assertFalse(AppIconManager.isDefaultIconActive(context))
 
-        // Turning full theme back OFF schedules revert to dark-navy default icon
-        AppIconManager.scheduleIconSync(ThemePalette.ORANGE, fullThemeEnabled = false)
-        AppIconManager.flushPendingIconIfNeeded(context)
-        assertTrue(AppIconManager.isDefaultIconActive(context))
-        assertFalse(AppIconManager.isPaletteIconActive(context, ThemePalette.ORANGE))
+            // Turning full theme back OFF schedules revert to dark-navy default icon
+            AppIconManager.scheduleIconSync(ThemePalette.ORANGE, fullThemeEnabled = false)
+            AppIconManager.flushPendingIconIfNeeded(context)
+            assertTrue(AppIconManager.isDefaultIconActive(context))
+            assertFalse(AppIconManager.isPaletteIconActive(context, ThemePalette.ORANGE))
 
-        // Simulate app upgrade where an old palette alias remained ENABLED alongside DEFAULT_ALIAS_CLASS
-        context.packageManager.setComponentEnabledSetting(
-            android.content.ComponentName(context.packageName, ThemePalette.PURPLE.aliasClassName),
-            android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-            android.content.pm.PackageManager.DONT_KILL_APP
-        )
-        assertTrue(AppIconManager.isDefaultIconActive(context))
-        assertTrue(AppIconManager.isPaletteIconActive(context, ThemePalette.PURPLE))
-        AppIconManager.scheduleIconSync(ThemePalette.PURPLE, fullThemeEnabled = false)
-        AppIconManager.flushPendingIconIfNeeded(context)
-        assertTrue(AppIconManager.isDefaultIconActive(context))
-        assertFalse(AppIconManager.isPaletteIconActive(context, ThemePalette.PURPLE))
+            // Simulate app upgrade where an old palette alias remained ENABLED alongside DEFAULT_ALIAS_CLASS
+            context.packageManager.setComponentEnabledSetting(
+                android.content.ComponentName(context.packageName, ThemePalette.PURPLE.aliasClassName),
+                android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                android.content.pm.PackageManager.DONT_KILL_APP
+            )
+            assertTrue(AppIconManager.isDefaultIconActive(context))
+            assertTrue(AppIconManager.isPaletteIconActive(context, ThemePalette.PURPLE))
+            AppIconManager.scheduleIconSync(ThemePalette.PURPLE, fullThemeEnabled = false)
+            AppIconManager.flushPendingIconIfNeeded(context)
+            assertTrue(AppIconManager.isDefaultIconActive(context))
+            assertFalse(AppIconManager.isPaletteIconActive(context, ThemePalette.PURPLE))
+        } finally {
+            dsScope.cancel()
+            dsFile.delete()
+        }
     }
 
     @Test

@@ -179,6 +179,9 @@ class ChatsoViewModel(application: Application) : AndroidViewModel(application) 
     private val _isConnecting = MutableStateFlow(false)
     val isConnecting: StateFlow<Boolean> = _isConnecting.asStateFlow()
 
+    private val _isCreatingIdentity = MutableStateFlow(false)
+    val isCreatingIdentity: StateFlow<Boolean> = _isCreatingIdentity.asStateFlow()
+
     private val _snackbarMessage = MutableStateFlow<String?>(null)
     val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
 
@@ -453,19 +456,26 @@ class ChatsoViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun completeOnboarding(username: String, avatarUri: Uri?, isDiscoverable: Boolean) {
-        if (username.isBlank()) {
-            _snackbarMessage.value = str(R.string.msg_enter_username)
+        val cleanName = username.trim()
+        if (cleanName.isEmpty() || cleanName.none { it.isLetterOrDigit() }) {
+            _snackbarMessage.value = str(R.string.onboarding_username_invalid)
             return
         }
+        if (_isCreatingIdentity.value) return
         viewModelScope.launch {
-            val savedAvatar = avatarUri?.let { mediaStorage.saveProfileAvatar(it) }
-            identityStore.createIdentity(
-                username = username,
-                avatarPath = savedAvatar,
-                isDiscoverable = isDiscoverable,
-                pregeneratedMaterial = onboardingPreviewMaterial
-            )
-            refreshEndpoints()
+            _isCreatingIdentity.value = true
+            try {
+                val savedAvatar = avatarUri?.let { mediaStorage.saveProfileAvatar(it) }
+                identityStore.createIdentity(
+                    username = cleanName,
+                    avatarPath = savedAvatar,
+                    isDiscoverable = isDiscoverable,
+                    pregeneratedMaterial = onboardingPreviewMaterial
+                )
+                refreshEndpoints()
+            } finally {
+                _isCreatingIdentity.value = false
+            }
         }
     }
 
@@ -820,6 +830,83 @@ class ChatsoViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun retryNetworkAndRelay() {
+        refreshEndpoints()
+        viewModelScope.launch {
+            repository.scanKnownAndNetworkPeers()
+            if (identityState.value?.irohRelayMode != IrohRelayMode.DISABLED) {
+                repository.reconnectIrohRelay()
+            }
+        }
+    }
+
+    fun connectSmartInput(rawInput: String, optionalRelayUrl: String = "") {
+        val trimmed = rawInput.trim()
+        if (trimmed.isEmpty()) {
+            _snackbarMessage.value = str(R.string.connect_smart_invalid)
+            return
+        }
+        if (trimmed.startsWith("chatso://", ignoreCase = true)) {
+            connectFromQrString(trimmed)
+            return
+        }
+        if (
+            trimmed.startsWith("iroh://", ignoreCase = true) ||
+            parseIrohTicket(trimmed) != null ||
+            trimmed.contains("@") ||
+            IrohRelayUrlUtils.looksLikeIrohEndpointId(trimmed)
+        ) {
+            connectByIroh(trimmed, optionalRelayUrl)
+            return
+        }
+
+        // Check bracketed IPv6 [addr]:port or host:port
+        val bracketMatch = Regex("""^\[([^\]]+)]:(\d{1,5})$""").matchEntire(trimmed)
+        if (bracketMatch != null) {
+            val host = bracketMatch.groupValues[1].trim()
+            val port = bracketMatch.groupValues[2].toIntOrNull()
+            if (host.isNotEmpty() && port != null && port in 1..65535) {
+                connectByManualIp(host, port.toString())
+                return
+            }
+        }
+        val colonCount = trimmed.count { it == ':' }
+        if (colonCount == 1 && !trimmed.contains('/') && !trimmed.contains(' ')) {
+            val idx = trimmed.indexOf(':')
+            val host = trimmed.substring(0, idx).trim()
+            val portStr = trimmed.substring(idx + 1).trim()
+            val port = portStr.toIntOrNull()
+            if (host.isNotEmpty() && port != null && port in 1..65535) {
+                connectByManualIp(host, port.toString())
+                return
+            }
+        }
+        if (!trimmed.contains(' ') && !trimmed.contains('/') && !trimmed.contains('?')) {
+            val cleanHost = trimmed.removeSurrounding("[", "]")
+            val isIpOrLocal = cleanHost.equals("localhost", ignoreCase = true) ||
+                cleanHost.count { it == '.' } == 3 && cleanHost.split('.').all { seg ->
+                    seg.toIntOrNull()?.let { it in 0..255 } == true
+                } ||
+                (cleanHost.contains(':') && !cleanHost.contains("://"))
+            if (isIpOrLocal) {
+                connectByManualIp(cleanHost, boundPort.value.toString())
+                return
+            }
+        }
+
+        val parsedIroh = QrCodeHelper.parseIrohConnectInput(
+            rawText = trimmed,
+            explicitRelayUrl = optionalRelayUrl,
+            ticketParser = ::parseIrohTicket
+        )
+        if (parsedIroh != null && parsedIroh.irohNodeId.isNotBlank()) {
+            connectByIroh(trimmed, optionalRelayUrl)
+            return
+        }
+
+        _snackbarMessage.value = str(R.string.connect_smart_invalid)
+    }
+
     fun connectByManualIp(ip: String, portText: String) {
         val cleanIp = ip.trim()
         val port = portText.trim().toIntOrNull() ?: LocalIdentity.DEFAULT_TCP_PORT
@@ -965,14 +1052,7 @@ class ChatsoViewModel(application: Application) : AndroidViewModel(application) 
     fun decodeQrFromGalleryUri(uri: Uri) {
         viewModelScope.launch {
             val decodedText = withContext(Dispatchers.IO) {
-                try {
-                    getApplication<Application>().contentResolver.openInputStream(uri)?.use { stream ->
-                        val bmp = BitmapFactory.decodeStream(stream) ?: return@withContext null
-                        QrCodeHelper.decodeFromBitmap(bmp)
-                    }
-                } catch (_: Exception) {
-                    null
-                }
+                QrCodeHelper.decodeFromUri(getApplication(), uri)
             }
             if (decodedText == null) {
                 _snackbarMessage.value = str(R.string.msg_no_qr_image)
