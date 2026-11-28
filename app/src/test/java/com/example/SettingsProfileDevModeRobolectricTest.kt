@@ -139,7 +139,12 @@ class SettingsProfileDevModeRobolectricTest {
         composeTestRule.onNodeWithTag("settings_nav_about").performScrollTo().performClick()
         composeTestRule.onNodeWithTag("settings_about_section_card").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("settings_about_card").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithTag("settings_updates_card").performScrollTo().assertIsDisplayed()
+        val updatesCard = composeTestRule.onNodeWithTag("settings_updates_card")
+        if (BuildConfig.ENABLE_GITHUB_UPDATES) {
+            updatesCard.performScrollTo().assertIsDisplayed()
+        } else {
+            updatesCard.assertDoesNotExist()
+        }
         composeTestRule.onNodeWithTag("settings_licenses_card").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("settings_dev_mode_card").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("settings_dev_mode_switch").performScrollTo().assertIsDisplayed()

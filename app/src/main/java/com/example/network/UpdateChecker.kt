@@ -182,6 +182,7 @@ object UpdateChecker {
     private fun scoreAssetForAbi(assetName: String, targetAbi: String): Int {
         val lower = assetName.lowercase().removeSuffix(".apk")
         val tokens = lower.split('-', '_', '.', '+').filter { it.isNotEmpty() }
+        if ("fdroid" in tokens) return 0
 
         val mentionsArm64 = lower.contains("arm64-v8a") ||
             lower.contains("arm64_v8a") ||

@@ -1,0 +1,3 @@
+Chatso is an end-to-end encrypted peer-to-peer messenger. Create an identity on your device without signing up, then exchange text, photos, voice messages, files and stickers.
+
+Connect on a local network or VPN, or use an Iroh relay when a direct connection is unavailable. Pair using an invite link or QR code, and compare Safety Numbers with your contact to verify their identity.

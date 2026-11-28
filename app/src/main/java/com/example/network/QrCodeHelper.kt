@@ -5,11 +5,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.net.Uri
-import com.google.android.gms.tasks.Tasks
-import com.google.mlkit.vision.barcode.BarcodeScannerOptions
-import com.google.mlkit.vision.barcode.BarcodeScanning
-import com.google.mlkit.vision.barcode.common.Barcode
-import com.google.mlkit.vision.common.InputImage
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
@@ -20,7 +15,6 @@ import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.GlobalHistogramBinarizer
 import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeWriter
-import java.util.concurrent.TimeUnit
 import kotlin.math.max
 
 data class QrInvitePayload(
@@ -244,21 +238,8 @@ object QrCodeHelper {
     }
 
     fun decodeFromUri(context: Context, uri: Uri): String? {
-        // 1. Try ML Kit directly from URI (handles EXIF orientation & high-res camera captures)
-        val mlKitResult = try {
-            val options = BarcodeScannerOptions.Builder()
-                .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
-                .build()
-            val scanner = BarcodeScanning.getClient(options)
-            val inputImage = InputImage.fromFilePath(context, uri)
-            val barcodes = Tasks.await(scanner.process(inputImage), 4, TimeUnit.SECONDS)
-            barcodes.firstOrNull { !it.rawValue.isNullOrBlank() }?.rawValue
-        } catch (_: Throwable) {
-            null
-        }
-        if (!mlKitResult.isNullOrBlank()) return mlKitResult
+        PlatformQrDecoder.decode(context, uri)?.let { return it }
 
-        // 2. Fallback: downsample and decode bitmap via ZXing
         return try {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             context.contentResolver.openInputStream(uri)?.use { stream ->
@@ -282,24 +263,8 @@ object QrCodeHelper {
     fun decodeFromBitmap(bitmap: Bitmap): String? {
         val scaled = scaleDownIfNeeded(bitmap, maxDim = 1600)
 
-        // 1. Try ML Kit when running on real Android device
-        val mlKitResult = try {
-            val options = BarcodeScannerOptions.Builder()
-                .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
-                .build()
-            val scanner = BarcodeScanning.getClient(options)
-            val barcodes = Tasks.await(
-                scanner.process(InputImage.fromBitmap(scaled, 0)),
-                3,
-                TimeUnit.SECONDS
-            )
-            barcodes.firstOrNull { !it.rawValue.isNullOrBlank() }?.rawValue
-        } catch (_: Throwable) {
-            null
-        }
-        if (!mlKitResult.isNullOrBlank()) return mlKitResult
+        PlatformQrDecoder.decode(scaled)?.let { return it }
 
-        // 2. Reliable pure-JVM ZXing fallback (used on Robolectric & non-MLKit paths)
         return try {
             val width = scaled.width
             val height = scaled.height

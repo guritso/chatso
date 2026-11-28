@@ -150,6 +150,14 @@ class AppBasicsRobolectricTest {
 
         val x86Res = UpdateChecker.parseReleaseJson(splitReleaseJson, "1.2.5", "x86_64") as UpdateCheckResult.UpdateAvailable
         assertEquals("Chatso-v1.3.0-x86_64-release.apk", x86Res.assetName)
+
+        val universalAssets = org.json.JSONArray("""
+            [
+              {"name": "Chatso-v1.3.0-fdroid.apk", "browser_download_url": "https://example.com/fdroid.apk"},
+              {"name": "Chatso-v1.3.0-universal-release.apk", "browser_download_url": "https://example.com/universal.apk"}
+            ]
+        """.trimIndent())
+        assertEquals("https://example.com/universal.apk", UpdateChecker.selectBestApkAsset(universalAssets, "arm64-v8a")?.second)
         assertEquals(
             "https://github.com/guritso/chatso/releases/download/v1.3.0/Chatso-v1.3.0-x86_64-release.apk",
             x86Res.downloadUrl
@@ -293,8 +301,8 @@ class AppBasicsRobolectricTest {
         assertEquals(ThemePalette.PURPLE, store.getSnapshot().themePalette)
         assertFalse(store.getSnapshot().themeAdvanced)
         assertEquals(12, ThemePalette.entries.size)
-        assertEquals("1.2.12", BuildConfig.VERSION_NAME)
-        assertEquals(24, BuildConfig.VERSION_CODE)
+        assertEquals("1.2.13", BuildConfig.VERSION_NAME)
+        assertEquals(25, BuildConfig.VERSION_CODE)
 
         val lightPrimaries = ThemePalette.entries.map { palette ->
             store.setThemePalette(palette)

@@ -1,0 +1,3 @@
+O Chatso é um mensageiro ponto a ponto com criptografia de ponta a ponta. Crie sua identidade no dispositivo, sem cadastro, e troque textos, fotos, mensagens de voz, arquivos e figurinhas.
+
+Conecte-se por rede local ou VPN, ou use um relay Iroh quando a conexão direta não estiver disponível. Adicione contatos por link de convite ou QR Code e compare os números de segurança para verificar a identidade do contato.

@@ -1,0 +1,1 @@
+Encrypted peer-to-peer messenger for local networks, VPNs and Iroh relays.

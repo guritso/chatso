@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.ChatsoApplication
 import com.example.R
 import com.example.crypto.CryptoEngine
@@ -793,6 +794,7 @@ class ChatsoViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun checkForUpdates(manual: Boolean) {
+        if (!BuildConfig.ENABLE_GITHUB_UPDATES) return
         if (_updateUiState.value is UpdateUiState.Checking) return
         viewModelScope.launch {
             _updateUiState.value = UpdateUiState.Checking
