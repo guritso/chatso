@@ -31,6 +31,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -1009,8 +1010,10 @@ class MessagingRobolectricTest {
                     createdAt = System.currentTimeMillis()
                 )
             )
-            delay(250)
-            val materializedPeer = dao.getPeerById(matB.peerId)
+            val materializedPeer = withTimeout(5_000L) {
+                repoA.nodeManager.connectedPeers.first { matB.peerId in it }
+                dao.observePeer(matB.peerId).first { it != null }
+            }
             assertNotNull("Real incoming message must restore the chat", materializedPeer)
             assertEquals("AppTwo", materializedPeer?.username)
             assertTrue(repoA.nodeManager.connectedPeers.value.contains(matB.peerId))

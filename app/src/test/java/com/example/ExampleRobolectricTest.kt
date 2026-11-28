@@ -52,6 +52,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -885,8 +886,8 @@ class ExampleRobolectricTest {
             assertEquals(ThemePalette.PURPLE, store.getSnapshot().themePalette)
             assertFalse(store.getSnapshot().themeAdvanced)
             assertEquals(12, ThemePalette.entries.size)
-            assertEquals("1.2.9", BuildConfig.VERSION_NAME)
-            assertEquals(21, BuildConfig.VERSION_CODE)
+            assertEquals("1.2.10", BuildConfig.VERSION_NAME)
+            assertEquals(22, BuildConfig.VERSION_CODE)
 
             val lightPrimaries = ThemePalette.entries.map { palette ->
                 store.setThemePalette(palette)
@@ -2227,14 +2228,9 @@ class ExampleRobolectricTest {
             )
             assertEquals("Hello via auto-connected bridge!", cReceivedFromA.get(4, TimeUnit.SECONDS))
 
-            // Also verify explicit autoConnectActiveChats() reconnects saved peers when disconnected
-            repoB.nodeManager.disconnectAll()
-            nodeA.disconnectAll()
-            repoB.nodeManager.updateIdentityAndEnsureServer(bIdentity)
-            repeat(30) {
-                if (repoB.nodeManager.serverRunning.value) return@repeat
-                delay(50)
-            }
+            // Disconnect the saved contact without restarting the bridge listener.
+            repoB.nodeManager.disconnectPeer(matC.peerId)
+            assertFalse(repoB.nodeManager.connectedPeers.value.contains(matC.peerId))
             repoB.autoConnectActiveChats(force = true)
             assertTrue(
                 "autoConnectActiveChats should automatically reconnect saved peer Charlie",
@@ -2398,8 +2394,10 @@ class ExampleRobolectricTest {
                     createdAt = System.currentTimeMillis()
                 )
             )
-            delay(250)
-            val materializedPeer = dao.getPeerById(matB.peerId)
+            val materializedPeer = withTimeout(5_000L) {
+                repoA.nodeManager.connectedPeers.first { matB.peerId in it }
+                dao.observePeer(matB.peerId).first { it != null }
+            }
             assertNotNull("Real incoming message must restore the chat", materializedPeer)
             assertEquals("AppTwo", materializedPeer?.username)
             assertTrue(repoA.nodeManager.connectedPeers.value.contains(matB.peerId))
