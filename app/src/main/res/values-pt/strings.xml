@@ -398,7 +398,7 @@
     <string name="onboarding_heading_name">Escolha um nome</string>
     <string name="onboarding_intro_subtitle">Converse direto pela sua rede local, VPN ou relay P2P.</string>
     <string name="onboarding_add_photo_optional">Adicionar foto (opcional)</string>
-    <string name="onboarding_username_hint">ex.: guritso</string>
+    <string name="onboarding_username_hint">ex.: username</string>
     <string name="onboarding_username_invalid">Use pelo menos uma letra ou número</string>
     <string name="onboarding_helper_enter_name">Digite um nome para continuar</string>
     <string name="onboarding_creating_keys">Criando suas chaves neste aparelho</string>

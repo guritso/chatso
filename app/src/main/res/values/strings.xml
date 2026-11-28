@@ -386,7 +386,7 @@
     <string name="onboarding_heading_name">Choose a name</string>
     <string name="onboarding_intro_subtitle">Direct chat over your local network, VPN, or P2P relay.</string>
     <string name="onboarding_add_photo_optional">Add photo (optional)</string>
-    <string name="onboarding_username_hint">e.g. guritso</string>
+    <string name="onboarding_username_hint">e.g. username</string>
     <string name="onboarding_username_invalid">Use at least one letter or number</string>
     <string name="onboarding_helper_enter_name">Enter a name to continue</string>
     <string name="onboarding_creating_keys">Creating keys on this device</string>
