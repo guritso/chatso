@@ -1,6 +1,9 @@
 package com.example.data
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import com.example.R
 import com.example.crypto.CryptoEngine
@@ -99,6 +102,8 @@ class ChatRepository(
     private val pendingReceiptPrefs = appContext.getSharedPreferences("chatso_pending_receipts", Context.MODE_PRIVATE)
     private val pendingReceiptsMutex = Mutex()
     private var autoConnectJob: Job? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private val lastNetworkTriggerMs = AtomicLong(0L)
 
     private val _transferAlertResIds = MutableSharedFlow<Int>(extraBufferCapacity = 8)
     val transferAlertResIds: SharedFlow<Int> = _transferAlertResIds.asSharedFlow()
@@ -166,15 +171,60 @@ class ChatRepository(
             }
         }
         autoConnectJob = scope.launch(Dispatchers.IO) {
+            var tick = 0
             while (isActive) {
                 delay(12_000L)
-                if (identityStore.getSnapshot().isInitialized &&
-                    (nodeManager.serverRunning.value || nodeManager.irohStatus.value.isOnline)
-                ) {
-                    autoConnectActiveChats(force = false)
+                tick++
+                if (identityStore.getSnapshot().isInitialized) {
+                    nodeManager.ensureRuntimeHealthy(retryIrohOnError = (tick % 2 == 0))
+                    if (nodeManager.serverRunning.value || nodeManager.irohStatus.value.isOnline) {
+                        autoConnectActiveChats(force = false)
+                    }
                 }
             }
         }
+        registerNetworkCallback()
+    }
+
+    private fun registerNetworkCallback() {
+        runCatching {
+            val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    triggerNetworkRecovery(force = true)
+                }
+
+                override fun onLost(network: Network) {
+                    triggerNetworkRecovery(force = false)
+                }
+
+                override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+                    if (networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+                        triggerNetworkRecovery(force = false)
+                    }
+                }
+            }
+            cm.registerDefaultNetworkCallback(callback)
+            networkCallback = callback
+        }
+    }
+
+    private fun triggerNetworkRecovery(force: Boolean) {
+        val now = System.currentTimeMillis()
+        val prev = lastNetworkTriggerMs.get()
+        val minGap = if (force) 1_500L else 5_000L
+        if (now - prev < minGap) return
+        if (!lastNetworkTriggerMs.compareAndSet(prev, now)) return
+        scope.launch(Dispatchers.IO) {
+            if (!identityStore.getSnapshot().isInitialized) return@launch
+            nodeManager.ensureRuntimeHealthy(retryIrohOnError = true)
+            delay(500L)
+            autoConnectActiveChats(force = true)
+        }
+    }
+
+    fun ensureRuntimeHealthy(retryIrohOnError: Boolean = false) {
+        nodeManager.ensureRuntimeHealthy(retryIrohOnError = retryIrohOnError)
     }
 
     private fun publishTransfersSnapshot() {
@@ -210,6 +260,9 @@ class ChatRepository(
         nodeManager.setLocalAppInForeground(inForeground)
         if (inForeground) {
             scope.launch(Dispatchers.IO) {
+                if (identityStore.getSnapshot().isInitialized) {
+                    nodeManager.ensureRuntimeHealthy(retryIrohOnError = true)
+                }
                 autoConnectActiveChats(force = true)
                 val openPeer = currentlyOpenPeerId
                 if (openPeer != null) {
@@ -322,6 +375,14 @@ class ChatRepository(
         _unreadDivider.value = null
     }
 
+    private suspend fun ensureNodeIdentityLoaded() {
+        if (nodeManager.isIdentityInitialized()) return
+        val snapshot = runCatching { identityStore.getSnapshot() }.getOrNull() ?: return
+        if (snapshot.isInitialized) {
+            nodeManager.updateIdentityAndEnsureServer(snapshot)
+        }
+    }
+
     suspend fun connectDirect(
         ip: String,
         port: Int,
@@ -329,6 +390,7 @@ class ChatRepository(
         inviteToken: String = "",
         expectedInstanceId: String = ""
     ): Result<String> {
+        ensureNodeIdentityLoaded()
         return nodeManager.connectToPeer(
             host = ip,
             port = port,
@@ -345,6 +407,7 @@ class ChatRepository(
         inviteToken: String = "",
         expectedInstanceId: String = ""
     ): Result<String> {
+        ensureNodeIdentityLoaded()
         return nodeManager.connectViaBridge(
             bridgePeerId = bridgePeerId,
             targetPeerId = targetPeerId,
@@ -361,6 +424,7 @@ class ChatRepository(
         inviteToken: String = "",
         expectedInstanceId: String = ""
     ): Result<String> {
+        ensureNodeIdentityLoaded()
         return nodeManager.connectViaIroh(
             targetEndpointId = targetEndpointId,
             targetRelayUrl = targetRelayUrl,
@@ -2472,6 +2536,13 @@ class ChatRepository(
     }
 
     fun shutdown() {
+        networkCallback?.let { cb ->
+            runCatching {
+                val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                cm?.unregisterNetworkCallback(cb)
+            }
+        }
+        networkCallback = null
         autoConnectJob?.cancel()
         autoConnectJob = null
         discoveryManager.shutdown()

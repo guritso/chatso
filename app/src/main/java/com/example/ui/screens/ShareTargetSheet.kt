@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.VideoFile
 import androidx.compose.material.icons.outlined.Forum
@@ -72,6 +73,7 @@ import com.example.data.MessageType
 import com.example.data.PeerEntity
 import com.example.data.PeerPresence
 import com.example.network.NetworkUtils
+import com.example.network.QrCodeHelper
 import com.example.ui.PendingIncomingShare
 import com.example.ui.StagedSharedFile
 import com.example.ui.components.ChatsoAvatar
@@ -85,6 +87,7 @@ fun ShareTargetSheet(
     foregroundPeerIds: Set<String>,
     onSend: (selectedPeerIds: Set<String>, messageText: String) -> Unit,
     onImportStickerPack: (StagedSharedFile, String) -> Unit = { _, _ -> },
+    onConnectInvite: (String) -> Unit = {},
     onGoToConnect: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -163,6 +166,79 @@ fun ShareTargetSheet(
                     isLoadingMedia = share.isLoadingMedia,
                     sharedFiles = share.sharedFiles
                 )
+            }
+
+            val detectedInviteUri = if (share.sharedFiles.isEmpty() && !share.sharedText.isNullOrBlank()) {
+                QrCodeHelper.extractInviteUriFromText(share.sharedText)
+            } else {
+                null
+            }
+            val detectedInvitePayload = detectedInviteUri?.let { QrCodeHelper.parseInviteUri(it) }
+            if (detectedInviteUri != null && detectedInvitePayload != null) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("share_detected_invite_card")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Link,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.share_detected_invite_title),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = stringResource(
+                                        R.string.share_detected_invite_subtitle,
+                                        detectedInvitePayload.username
+                                    ),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Button(
+                            onClick = { onConnectInvite(detectedInviteUri) },
+                            enabled = !share.isSending,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("share_connect_invite_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Hub,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.share_connect_invite_btn),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
             }
 
             val packCandidate = share.sharedFiles.firstOrNull { it.detectedStickerPack != null }

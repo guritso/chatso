@@ -1189,4 +1189,71 @@ class MessagingRobolectricTest {
             scope.cancel()
         }
     }
+
+    @Test
+    fun `ensureRuntimeHealthy restarts stopped listener after background interruption`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val disc = DiscoveryManager(context, scope)
+        val listener = object : P2PEventListener {
+            override suspend fun isKnownPeer(peerId: String) = false
+            override suspend fun onPeerHandshaked(
+                peerId: String, publicKeyBase64: String, remoteIp: String,
+                remoteListenPort: Int, username: String, avatarBase64: String?,
+                viaBridgePeerId: String
+            ) {}
+            override suspend fun onPeerDisconnected(peerId: String) {}
+            override suspend fun onIncomingTextMessage(
+                peerId: String, messageId: String, text: String, selfDestructSec: Int,
+                createdAt: Long, replyToMessageId: String?, replyToSenderTag: String?, replyToPreview: String?
+            ) {}
+            override suspend fun onIncomingFileStart(
+                peerId: String, messageId: String, messageType: MessageType, fileName: String,
+                mimeType: String, totalBytes: Long, audioDurationMs: Long, selfDestructSec: Int,
+                createdAt: Long, replyToMessageId: String?, replyToSenderTag: String?, replyToPreview: String?,
+                mediaWidth: Int, mediaHeight: Int
+            ): File = File.createTempFile("unused_health", ".bin")
+            override suspend fun onIncomingFileProgress(peerId: String, messageId: String, progress: Int) {}
+            override suspend fun onIncomingFileComplete(peerId: String, messageId: String, file: File) {}
+            override suspend fun onDeliveryReceipt(peerId: String, messageId: String, status: DeliveryStatus) {}
+            override suspend fun onTypingChanged(peerId: String, isTyping: Boolean) {}
+            override suspend fun onSelfDestructConfigChanged(peerId: String, seconds: Int) {}
+        }
+        val node = P2PNodeManager(scope, disc, listener)
+        try {
+            val mat = CryptoEngine.createIdentityMaterial()
+            node.updateIdentityAndEnsureServer(
+                LocalIdentity(
+                    isInitialized = true,
+                    username = "HealthNode",
+                    publicKeyBase64 = mat.publicKeyBase64,
+                    wrappedPrivateKeyBase64 = mat.wrappedPrivateKeyBase64,
+                    peerId = mat.peerId,
+                    fingerprint = mat.fingerprint,
+                    listenPort = 43977,
+                    isDiscoverable = false
+                )
+            )
+            repeat(40) {
+                if (node.serverRunning.value) return@repeat
+                delay(50)
+            }
+            assertTrue(node.serverRunning.value)
+
+            // Simulate listener socket dropping during background interruption while identity stays active
+            node.stopServer()
+            assertFalse(node.serverRunning.value)
+
+            node.ensureRuntimeHealthy(retryIrohOnError = true)
+            repeat(40) {
+                if (node.serverRunning.value) return@repeat
+                delay(50)
+            }
+            assertTrue("Expected ensureRuntimeHealthy to restart TCP listener", node.serverRunning.value)
+        } finally {
+            node.disconnectAll()
+            disc.shutdown()
+            scope.cancel()
+        }
+    }
 }

@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Looper
@@ -308,26 +309,49 @@ class SharingRobolectricTest {
             resolved.any { it.activityInfo?.name == MainActivity::class.java.name }
         )
 
+        val irohDeepLinkIntent = Intent(
+            Intent.ACTION_VIEW,
+            Uri.parse("iroh://abcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqrst?name=Alice")
+        ).apply {
+            addCategory(Intent.CATEGORY_BROWSABLE)
+        }
+        val resolvedIroh = pm.queryIntentActivities(irohDeepLinkIntent, PackageManager.MATCH_DEFAULT_ONLY)
+        assertTrue(
+            "Expected MainActivity to resolve iroh:// ACTION_VIEW links",
+            resolvedIroh.any { it.activityInfo?.name == MainActivity::class.java.name }
+        )
+
+        val mainActivityInfo = pm.getActivityInfo(ComponentName(context, MainActivity::class.java), 0)
+        assertEquals(ActivityInfo.LAUNCH_SINGLE_TASK, mainActivityInfo.launchMode)
+
         val pkgInfo = pm.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS)
         val permissions = pkgInfo.requestedPermissions?.toList().orEmpty()
         assertFalse(
             "App should use external camera only without declaring CAMERA permission",
             permissions.contains(Manifest.permission.CAMERA)
         )
-        assertFalse(
-            "App should not declare FOREGROUND_SERVICE for persistent notification",
+        assertTrue(
+            "App should declare FOREGROUND_SERVICE to stay online when minimized",
             permissions.contains(Manifest.permission.FOREGROUND_SERVICE)
+        )
+        assertTrue(
+            "App should declare FOREGROUND_SERVICE_REMOTE_MESSAGING",
+            permissions.contains(Manifest.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING)
         )
     }
 
     @Test
-    fun `deep link parser handles chatso uri and ignores consumed, history, and other schemes`() {
+    fun `deep link parser handles chatso and iroh uris and ignores consumed, history, and other schemes`() {
         val validUri = "chatso://connect?iroh=node123&name=Bob&token=t1"
         val validIntent = Intent(Intent.ACTION_VIEW, Uri.parse(validUri))
         assertEquals(validUri, DeepLinkParser.parseChatsoUri(validIntent))
 
         DeepLinkParser.markConsumed(validIntent)
         assertNull(DeepLinkParser.parseChatsoUri(validIntent))
+
+        val irohUri = "iroh://abcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqrst?name=Carol"
+        val irohIntent = Intent(Intent.ACTION_VIEW, Uri.parse(irohUri))
+        assertEquals(irohUri, DeepLinkParser.parseChatsoUri(irohIntent))
 
         val historyIntent = Intent(Intent.ACTION_VIEW, Uri.parse(validUri)).apply {
             addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)
@@ -336,5 +360,32 @@ class SharingRobolectricTest {
 
         val httpIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com"))
         assertNull(DeepLinkParser.parseChatsoUri(httpIntent))
+    }
+
+    @Test
+    fun `share target sheet detects chatso invite link in shared text and triggers connect callback`() {
+        val inviteUri = "chatso://connect?iroh=abcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqrst&name=Alice&token=tok"
+        var connectedUri: String? = null
+        composeTestRule.setContent {
+            ChatsoTheme {
+                ShareTargetSheet(
+                    share = PendingIncomingShare(
+                        directTargetPeerId = null,
+                        sharedText = "Add me on Chatso: $inviteUri"
+                    ),
+                    peers = emptyList(),
+                    connectedPeerIds = emptySet(),
+                    foregroundPeerIds = emptySet(),
+                    onSend = { _, _ -> },
+                    onConnectInvite = { connectedUri = it },
+                    onGoToConnect = {},
+                    onDismiss = {}
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("share_detected_invite_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("share_connect_invite_button").performClick()
+        assertEquals(inviteUri, connectedUri)
     }
 }

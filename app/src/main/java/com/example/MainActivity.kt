@@ -163,15 +163,16 @@ class MainActivity : ComponentActivity() {
         (application as? ChatsoApplication)?.container?.let { container ->
             container.isAppInForeground = true
             container.repository.onAppForegroundChanged(true)
+            container.syncBackgroundService(canStartNow = true)
         }
     }
 
     override fun onStop() {
-        (application as? ChatsoApplication)?.container?.let { container ->
-            container.isAppInForeground = false
-            container.repository.onAppForegroundChanged(false)
-        }
         if (!isChangingConfigurations) {
+            (application as? ChatsoApplication)?.container?.let { container ->
+                container.isAppInForeground = false
+                container.repository.onAppForegroundChanged(false)
+            }
             AppIconManager.flushPendingIconIfNeeded(this)
         }
         super.onStop()
@@ -961,6 +962,7 @@ private fun ChatsoAuthenticatedShell(
                 foregroundPeerIds = foregroundPeerIds,
                 onSend = viewModel::sendPendingShare,
                 onImportStickerPack = viewModel::importSharedStickerPack,
+                onConnectInvite = viewModel::connectSharedInviteUri,
                 onGoToConnect = {
                     viewModel.dismissPendingShare()
                     viewModel.closeConversation()

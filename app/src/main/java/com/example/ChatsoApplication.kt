@@ -11,6 +11,7 @@ import com.example.data.ChatDatabase
 import com.example.data.ChatRepository
 import com.example.data.LocalIdentityStore
 import com.example.data.MediaStorageHelper
+import com.example.network.ChatsoConnectionService
 import com.example.network.ChatsoNotificationHelper
 import com.example.network.ChatsoSharingShortcuts
 import kotlinx.coroutines.CoroutineScope
@@ -20,6 +21,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 class ChatsoContainer(context: Context) {
+    private val appContext = context.applicationContext
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val database: ChatDatabase = ChatDatabase.getInstance(context)
     val identityStore = LocalIdentityStore(context)
@@ -27,6 +29,12 @@ class ChatsoContainer(context: Context) {
 
     @Volatile
     var isAppInForeground: Boolean = false
+
+    @Volatile
+    private var latestBackgroundPolicy: Pair<Boolean, Boolean> = false to true
+
+    @Volatile
+    private var wasInitializedForService: Boolean = false
 
     val repository = ChatRepository(
         context = context,
@@ -37,11 +45,33 @@ class ChatsoContainer(context: Context) {
         isAppInForegroundProvider = { isAppInForeground }
     )
 
+    fun syncBackgroundService(canStartNow: Boolean = isAppInForeground) {
+        val (initialized, bgEnabled) = latestBackgroundPolicy
+        val shouldRun = initialized && bgEnabled
+        if (shouldRun) {
+            ChatsoConnectionService.sync(
+                context = appContext,
+                shouldRun = true,
+                isAppInForeground = canStartNow
+            )
+        } else if (initialized || wasInitializedForService) {
+            ChatsoConnectionService.sync(
+                context = appContext,
+                shouldRun = false,
+                isAppInForeground = canStartNow
+            )
+        }
+    }
+
     init {
         ChatsoNotificationHelper.ensureChannels(context)
         appScope.launch {
             identityStore.identityFlow.collect { id ->
                 ChatsoNotificationHelper.syncThemeConfig(context, id.themePalette, id.themeAdvanced)
+                val prevInit = latestBackgroundPolicy.first
+                if (prevInit) wasInitializedForService = true
+                latestBackgroundPolicy = id.isInitialized to id.backgroundConnectionEnabled
+                syncBackgroundService()
             }
         }
         appScope.launch {

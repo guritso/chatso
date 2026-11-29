@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
@@ -395,6 +396,90 @@ class ChatMessageLongPressRobolectricTest {
         landscapeFile.delete()
         stickerSmallFile.delete()
         stickerLargeFile.delete()
+    }
+
+    @Test
+    fun outgoingMessages_renderCheckmarkReceiptIconsInsteadOfTextLabels() {
+        val nowClock = MutableStateFlow(System.currentTimeMillis())
+        val messages = listOf(
+            MessageEntity(
+                messageId = "msg_deliv",
+                peerId = "peer_receipt",
+                isOutgoing = true,
+                type = MessageType.TEXT.name,
+                textContent = "First ping",
+                status = DeliveryStatus.DELIVERED.name
+            ),
+            MessageEntity(
+                messageId = "msg_read",
+                peerId = "peer_receipt",
+                isOutgoing = true,
+                type = MessageType.TEXT.name,
+                textContent = "Second ping",
+                status = DeliveryStatus.READ.name
+            )
+        )
+
+        composeTestRule.setContent {
+            ChatsoTheme {
+                ChatDetailScreen(
+                    identity = LocalIdentity(isInitialized = true, username = "Me", peerId = "me"),
+                    peer = PeerEntity(
+                        peerId = "peer_receipt",
+                        username = "Peer",
+                        publicKeyBase64 = "KEY",
+                        fingerprint = "FP"
+                    ),
+                    messages = messages,
+                    currentMessageLimit = 150,
+                    presence = PeerPresence.ONLINE,
+                    isPeerTyping = false,
+                    activeTransfers = emptyList(),
+                    favoriteStickers = emptyList(),
+                    nowClockFlow = nowClock,
+                    voiceRecordingState = VoiceRecordingState(),
+                    voicePlaybackState = VoicePlaybackState(),
+                    showBackButton = true,
+                    onBack = {},
+                    onLoadMoreMessages = {},
+                    onSendText = { _, _ -> },
+                    onToggleReaction = { _, _ -> },
+                    onTypingChanged = {},
+                    onSendPhotoUri = { _, _ -> },
+                    onSendVideoUri = { _, _ -> },
+                    onSendDocumentUri = { _, _ -> },
+                    onSendStickerStream = { _, _, _, _ -> },
+                    onCheckStickerFavorited = { false },
+                    onToggleFavoriteSticker = {},
+                    onRemoveFavoriteSticker = {},
+                    onSendFavoriteSticker = { _, _ -> },
+                    onStartVoiceRecording = {},
+                    onCancelVoiceRecording = {},
+                    onSendVoiceRecording = {},
+                    onToggleVoicePlayback = { _, _ -> },
+                    onOpenAttachment = { _, _ -> },
+                    onCancelTransfer = {},
+                    onRetryDownload = {},
+                    onSetSelfDestruct = {},
+                    onVerifyPeerKey = {},
+                    onReconnect = {},
+                    onDeleteMessage = {},
+                    onDeleteConversation = {},
+                    onNotify = {}
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("msg_status_icon_msg_deliv", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("msg_status_icon_msg_read", useUnmergedTree = true).assertIsDisplayed()
+        assertTrue(
+            composeTestRule.onAllNodes(hasText("delivered", substring = true, ignoreCase = true))
+                .fetchSemanticsNodes().isEmpty()
+        )
+        assertTrue(
+            composeTestRule.onAllNodes(hasText("read", substring = true, ignoreCase = true))
+                .fetchSemanticsNodes().isEmpty()
+        )
     }
 }
 

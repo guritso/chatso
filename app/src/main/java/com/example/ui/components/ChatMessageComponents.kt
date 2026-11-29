@@ -854,31 +854,35 @@ fun ChatMessageBubbleItem(
                                 )
                             }
 
-                            val statusLabel = if (isOutgoing) {
-                                when (message.status) {
-                                    DeliveryStatus.SENDING.name -> stringResource(R.string.msg_status_sending)
-                                    DeliveryStatus.SENT.name -> stringResource(R.string.msg_status_sent)
-                                    DeliveryStatus.DELIVERED.name -> stringResource(R.string.msg_status_delivered)
-                                    DeliveryStatus.READ.name -> stringResource(R.string.msg_status_read)
-                                    DeliveryStatus.CANCELLED.name -> stringResource(R.string.msg_status_cancelled)
-                                    else -> stringResource(R.string.msg_status_failed)
-                                }
-                            } else {
-                                null
-                            }
                             Text(
-                                text = if (statusLabel != null) {
-                                    "$formattedTimestamp · $statusLabel"
-                                } else {
-                                    formattedTimestamp
-                                },
+                                text = formattedTimestamp,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = when {
-                                    isOutgoing && message.status == DeliveryStatus.FAILED.name -> DangerCoral
-                                    isOutgoing && message.status == DeliveryStatus.READ.name -> contentColor.copy(alpha = 0.85f)
+                                color = contentColor.copy(alpha = 0.68f)
+                            )
+
+                            if (isOutgoing) {
+                                val (statusIcon, statusDescRes) = when (message.status) {
+                                    DeliveryStatus.SENDING.name -> Icons.Filled.Schedule to R.string.msg_status_sending
+                                    DeliveryStatus.SENT.name -> Icons.Filled.Check to R.string.msg_status_sent
+                                    DeliveryStatus.DELIVERED.name -> Icons.Filled.DoneAll to R.string.msg_status_delivered
+                                    DeliveryStatus.READ.name -> Icons.Filled.DoneAll to R.string.msg_status_read
+                                    DeliveryStatus.CANCELLED.name -> Icons.Filled.Close to R.string.msg_status_cancelled
+                                    else -> Icons.Filled.ErrorOutline to R.string.msg_status_failed
+                                }
+                                val iconTint = when (message.status) {
+                                    DeliveryStatus.READ.name -> MaterialTheme.colorScheme.primary
+                                    DeliveryStatus.FAILED.name -> DangerCoral
                                     else -> contentColor.copy(alpha = 0.68f)
                                 }
-                            )
+                                Icon(
+                                    imageVector = statusIcon,
+                                    contentDescription = stringResource(statusDescRes),
+                                    tint = iconTint,
+                                    modifier = Modifier
+                                        .size(14.dp)
+                                        .testTag("msg_status_icon_${message.messageId}")
+                                )
+                            }
                         }
                     }
                 }

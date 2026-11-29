@@ -91,9 +91,16 @@ object DeepLinkParser {
         if ((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return null
         if (intent.getBooleanExtra(EXTRA_DEEP_LINK_CONSUMED, false)) return null
         if (intent.action != Intent.ACTION_VIEW) return null
-        val data = intent.data ?: return null
-        if (!data.scheme.equals("chatso", ignoreCase = true)) return null
-        return data.toString().trim().takeIf { it.isNotEmpty() }
+        val data = intent.data
+        if (data != null) {
+            val scheme = data.scheme
+            if (scheme.equals("chatso", ignoreCase = true) || scheme.equals("iroh", ignoreCase = true)) {
+                return data.toString().trim().takeIf { it.isNotEmpty() }
+            }
+            return null
+        }
+        val extraText = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty()
+        return QrCodeHelper.extractInviteUriFromText(extraText)
     }
 
     fun markConsumed(intent: Intent?) {

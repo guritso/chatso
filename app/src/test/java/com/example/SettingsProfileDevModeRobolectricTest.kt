@@ -1225,6 +1225,47 @@ class SettingsProfileDevModeRobolectricTest {
             composeTestRule.onAllNodes(hasTestTag("message_bubble_incoming_live_3")).fetchSemanticsNodes().isEmpty()
         )
     }
+
+    @Test
+    fun settingsBackgroundSubscreenShowsAndTogglesBackgroundConnectionSwitch() {
+        val identityState = mutableStateOf(
+            LocalIdentity(
+                isInitialized = true,
+                username = "Tester",
+                peerId = "peer_bg_test",
+                backgroundConnectionEnabled = true
+            )
+        )
+
+        composeTestRule.setContent {
+            ChatsoTheme {
+                SettingsScreen(
+                    identity = identityState.value,
+                    endpoints = emptyList(),
+                    boundPort = 42850,
+                    onToggleDiscoverable = {},
+                    onToggleBlockUnknown = {},
+                    onToggleBackgroundConnection = { enabled ->
+                        identityState.value = identityState.value.copy(backgroundConnectionEnabled = enabled)
+                    },
+                    onUpdateListenPort = {},
+                    onChangeTheme = {},
+                    onChangePalette = {},
+                    onToggleThemeAdvanced = {},
+                    onChangeLanguage = {},
+                    onCheckUpdates = {},
+                    isCheckingUpdates = false,
+                    onToggleDevMode = {},
+                    onOpenDevTools = {}
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("settings_nav_background").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("settings_bg_connection_switch").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_bg_connection_switch").performClick()
+        assertEquals(false, identityState.value.backgroundConnectionEnabled)
+    }
 }
 
 private val Float.dpValueCheck: androidx.compose.ui.unit.Dp

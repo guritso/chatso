@@ -631,6 +631,12 @@ class ChatsoViewModel(application: Application) : AndroidViewModel(application) 
     fun toggleBackgroundConnection(enabled: Boolean) {
         viewModelScope.launch {
             identityStore.setBackgroundConnectionEnabled(enabled)
+            val isInit = identityState.value?.isInitialized == true
+            com.example.network.ChatsoConnectionService.sync(
+                context = getApplication(),
+                shouldRun = enabled && isInit,
+                isAppInForeground = container.isAppInForeground
+            )
             _snackbarMessage.value = if (enabled) {
                 str(R.string.msg_bg_conn_on)
             } else {
@@ -961,6 +967,13 @@ class ChatsoViewModel(application: Application) : AndroidViewModel(application) 
                 }
             )
         }
+    }
+
+    fun connectSharedInviteUri(inviteUri: String) {
+        dismissPendingShare()
+        closeConversation()
+        _selectedTab.value = HomeTab.CONNECT
+        connectFromQrString(inviteUri)
     }
 
     fun connectFromQrString(rawQr: String) {

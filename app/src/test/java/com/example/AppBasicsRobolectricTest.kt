@@ -413,4 +413,44 @@ class AppBasicsRobolectricTest {
             srcFile.delete()
         }
     }
+
+    @Test
+    fun `connection service uses remoteMessaging type, silent channel, and stops on task removal`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val pm = context.packageManager
+        val svcInfo = pm.getServiceInfo(
+            android.content.ComponentName(context, com.example.network.ChatsoConnectionService::class.java),
+            0
+        )
+        assertEquals(
+            android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING,
+            svcInfo.foregroundServiceType
+        )
+
+        val notifListening = ChatsoNotificationHelper.buildConnectionServiceNotification(context, 0)
+        assertEquals(ChatsoNotificationHelper.CHANNEL_CONNECTION, notifListening.channelId)
+        assertTrue((notifListening.flags and Notification.FLAG_ONGOING_EVENT) != 0)
+        assertEquals(
+            context.getString(R.string.notif_service_listening),
+            notifListening.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
+        )
+
+        val notifConnected = ChatsoNotificationHelper.buildConnectionServiceNotification(context, 3)
+        assertEquals(
+            context.getString(R.string.notif_service_connected, 3),
+            notifConnected.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
+        )
+
+        val controller = org.robolectric.Robolectric.buildService(com.example.network.ChatsoConnectionService::class.java)
+            .create()
+            .startCommand(0, 1)
+        assertTrue(com.example.network.ChatsoConnectionService.isRunning())
+        val service = controller.get()
+        service.onTaskRemoved(android.content.Intent(android.content.Intent.ACTION_MAIN))
+        org.robolectric.Shadows.shadowOf(service).let { shadowSvc ->
+            assertTrue(shadowSvc.isStoppedBySelf)
+        }
+        controller.destroy()
+        assertFalse(com.example.network.ChatsoConnectionService.isRunning())
+    }
 }

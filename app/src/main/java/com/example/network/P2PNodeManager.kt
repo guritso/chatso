@@ -187,6 +187,10 @@ class P2PNodeManager(
         private const val KIND_ENCRYPTED_CHUNK: Byte = 0x11
         private const val CHUNK_SIZE = 48 * 1024 // 48 KB encrypted streaming chunks
         private const val MAX_FRAME_BYTES = 512 * 1024
+        private const val HEARTBEAT_INTERVAL_MS = 15_000L
+        private const val PONG_TIMEOUT_MS = 50_000L
+        private val PING_FRAME_BYTES = """{"cmd":"PING"}""".toByteArray(Charsets.UTF_8)
+        private val PONG_FRAME_BYTES = """{"cmd":"PONG"}""".toByteArray(Charsets.UTF_8)
     }
 
     private inner class ActivePeerSession(
@@ -207,6 +211,8 @@ class P2PNodeManager(
         @Volatile var remoteAvatarBase64: String? = null,
         @Volatile var remoteDiscoverable: Boolean = true,
         @Volatile var isSilentDismissed: Boolean = false,
+        @Volatile var lastInboundActivityMs: Long = System.currentTimeMillis(),
+        @Volatile var supportsPong: Boolean = false,
         val writeMutex: Mutex = Mutex(),
         val incomingTransfers: ConcurrentHashMap<String, IncomingTransfer> = ConcurrentHashMap(),
         val cancelledIncomingIds: MutableSet<String> = ConcurrentHashMap.newKeySet()
@@ -286,6 +292,7 @@ class P2PNodeManager(
 
     private var serverSocket: ServerSocket? = null
     private var acceptJob: Job? = null
+    private var heartbeatJob: Job? = null
     private val irohLifecycleMutex = Mutex()
     private var irohSession: IrohEndpointSession? = null
     private var irohAcceptJob: Job? = null
@@ -361,6 +368,8 @@ class P2PNodeManager(
         }
     }
 
+    fun isIdentityInitialized(): Boolean = currentIdentity.isInitialized
+
     fun parseIrohTicket(ticket: String): Pair<String, String>? = irohTransport.parseTicket(ticket)
 
     fun updateIdentityAndEnsureServer(identity: LocalIdentity) {
@@ -373,11 +382,14 @@ class P2PNodeManager(
         discoveryManager.applyIdentityPolicy(identity)
 
         if (!identity.isInitialized) {
+            heartbeatJob?.cancel()
+            heartbeatJob = null
             stopServer()
             stopIroh()
             refreshBridgeTelemetry()
             return
         }
+        ensureHeartbeatRunning()
         if (!wasInit || portChanged || !_serverRunning.value) {
             restartServer(identity.listenPort)
         } else {
@@ -398,6 +410,51 @@ class P2PNodeManager(
             scheduleIrohSync(forceRestart = prevConfigKey != nextConfigKey)
         }
         refreshBridgeTelemetry()
+    }
+
+    fun ensureRuntimeHealthy(retryIrohOnError: Boolean = false) {
+        val identity = currentIdentity
+        if (!identity.isInitialized) return
+        ensureHeartbeatRunning()
+        if (!_serverRunning.value) {
+            restartServer(identity.listenPort)
+        }
+        if (identity.irohRelayMode != IrohRelayMode.DISABLED) {
+            val status = _irohStatus.value.state
+            val closedOrDead = irohSession?.isClosed != false
+            if (closedOrDead && status != IrohRelayState.STARTING && (retryIrohOnError || status != IrohRelayState.ERROR)) {
+                scheduleIrohSync(forceRestart = false, retryOnError = retryIrohOnError)
+            }
+        }
+    }
+
+    private fun ensureHeartbeatRunning() {
+        if (heartbeatJob?.isActive == true) return
+        heartbeatJob = scope.launch(Dispatchers.IO) {
+            while (isActive && currentIdentity.isInitialized) {
+                kotlinx.coroutines.delay(HEARTBEAT_INTERVAL_MS)
+                if (!currentIdentity.isInitialized) break
+                val now = System.currentTimeMillis()
+                for (session in sessions.values.toList()) {
+                    if (session.isClosed) {
+                        cleanupSession(session)
+                        continue
+                    }
+                    if (session.peerId.startsWith("loopback_")) continue
+                    if (session.supportsPong && now - session.lastInboundActivityMs > PONG_TIMEOUT_MS) {
+                        cleanupSession(session)
+                        continue
+                    }
+                    val ok = runCatching {
+                        session.sendEncryptedFrame(KIND_ENCRYPTED_CONTROL, PING_FRAME_BYTES)
+                        true
+                    }.getOrDefault(false)
+                    if (!ok) {
+                        cleanupSession(session)
+                    }
+                }
+            }
+        }
     }
 
     suspend fun reconnectIrohRelay() = withContext(Dispatchers.IO) {
@@ -443,16 +500,16 @@ class P2PNodeManager(
         )
     }
 
-    private fun scheduleIrohSync(forceRestart: Boolean) {
+    private fun scheduleIrohSync(forceRestart: Boolean, retryOnError: Boolean = false) {
         irohLifecycleJob?.cancel()
         irohLifecycleJob = scope.launch(Dispatchers.IO) {
             irohLifecycleMutex.withLock {
-                ensureIrohStartedLocked(forceRestart = forceRestart)
+                ensureIrohStartedLocked(forceRestart = forceRestart, retryOnError = retryOnError)
             }
         }
     }
 
-    private suspend fun ensureIrohStartedLocked(forceRestart: Boolean) {
+    private suspend fun ensureIrohStartedLocked(forceRestart: Boolean, retryOnError: Boolean = false) {
         val identity = currentIdentity
         val (configKey, transportConfig) = buildIrohConfig(identity)
         if (transportConfig == null) {
@@ -464,7 +521,7 @@ class P2PNodeManager(
             if (existingSession != null && !existingSession.isClosed) {
                 return
             }
-            if (_irohStatus.value.state == IrohRelayState.ERROR) {
+            if (!retryOnError && _irohStatus.value.state == IrohRelayState.ERROR) {
                 return
             }
         }
@@ -1734,6 +1791,7 @@ class P2PNodeManager(
                 }
 
                 val plaintext = session.cipher.decrypt(kind, encryptedPacket)
+                session.lastInboundActivityMs = System.currentTimeMillis()
                 when (kind) {
                     KIND_ENCRYPTED_CONTROL -> {
                         val json = JSONObject(String(plaintext, Charsets.UTF_8))
@@ -1854,6 +1912,9 @@ class P2PNodeManager(
                         put("verified", verified)
                     }.toString().toByteArray(Charsets.UTF_8)
                     session.sendEncryptedFrame(KIND_ENCRYPTED_CONTROL, echoVerify)
+                }
+                "PING" -> {
+                    session.sendEncryptedFrame(KIND_ENCRYPTED_CONTROL, PONG_FRAME_BYTES)
                 }
             }
             return
@@ -1982,6 +2043,12 @@ class P2PNodeManager(
                     _foregroundPeers.update { if (isFg) it + session.peerId else it - session.peerId }
                     listener.onPeerForegroundChanged(session.peerId, isFg)
                 }
+            }
+            "PING" -> {
+                runCatching { session.sendEncryptedFrame(KIND_ENCRYPTED_CONTROL, PONG_FRAME_BYTES) }
+            }
+            "PONG" -> {
+                session.supportsPong = true
             }
             "TEXT_MSG" -> {
                 materializeSilentSessionIfNeeded(session)
@@ -3073,6 +3140,8 @@ class P2PNodeManager(
     }
 
     fun disconnectAll() {
+        heartbeatJob?.cancel()
+        heartbeatJob = null
         stopServer()
         stopIroh()
         pendingBridgedHandshakes.values.forEach { it.cancel() }

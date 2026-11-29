@@ -456,4 +456,7 @@
     <string name="connect_use_system_camera_btn">Use phone camera</string>
     <string name="connect_scanner_torch_cd">Toggle flashlight</string>
     <string name="connect_qr_fullscreen_cd">Full-screen QR Code</string>
+    <string name="share_detected_invite_title">Chatso invite detected</string>
+    <string name="share_detected_invite_subtitle">Connect directly to %1$s</string>
+    <string name="share_connect_invite_btn">Connect to invite</string>
 </resources>

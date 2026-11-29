@@ -203,6 +203,16 @@ object QrCodeHelper {
         return null
     }
 
+    private val inviteUriRegex = Regex("""(?:chatso|iroh)://[^\s<>"]+""", RegexOption.IGNORE_CASE)
+
+    fun extractInviteUriFromText(rawText: String): String? {
+        val trimmed = rawText.trim()
+        if (trimmed.isEmpty()) return null
+        val match = inviteUriRegex.find(trimmed)?.value ?: return null
+        val cleaned = match.trimEnd('.', ',', ';', ')', ']', '>', '\'', '"')
+        return cleaned.takeIf { parseInviteUri(it) != null }
+    }
+
     fun generateQrBitmap(content: String, sizePx: Int = 640): Bitmap? {
         return try {
             val hints = mapOf(
