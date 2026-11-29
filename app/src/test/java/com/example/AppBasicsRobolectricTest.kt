@@ -39,6 +39,15 @@ class AppBasicsRobolectricTest {
     fun `app name matches chatso`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         assertEquals("chatso", context.getString(R.string.app_name))
+        assertTrue(BuildConfig.ENABLE_GITHUB_UPDATES)
+        val hasGmsMeta = runCatching {
+            context.packageManager.getServiceInfo(
+                android.content.ComponentName(context.packageName, "com.google.android.gms.metadata.ModuleDependencies"),
+                android.content.pm.PackageManager.MATCH_DISABLED_COMPONENTS
+            )
+            true
+        }.getOrDefault(false)
+        assertFalse("Play Services ModuleDependencies should be removed from main manifest", hasGmsMeta)
     }
 
     @Test

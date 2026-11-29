@@ -1,1 +1,0 @@
-Added a build for F-Droid that uses ZXing for QR codes and leaves updates to the package manager. It uses the same application ID and signing certificate as the standard Chatso release.

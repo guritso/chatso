@@ -4,8 +4,6 @@ plugins {
   alias(libs.plugins.google.devtools.ksp)
 }
 
-val fdroidBuild = providers.gradleProperty("fdroid").map { it.toBooleanStrict() }.orElse(false).get()
-
 android {
   namespace = "com.example"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
@@ -16,18 +14,9 @@ android {
     targetSdk = 36
     versionCode = 25
     versionName = "1.2.13"
-    buildConfigField("boolean", "ENABLE_GITHUB_UPDATES", (!fdroidBuild).toString())
-    if (fdroidBuild) ndk.abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+    buildConfigField("boolean", "ENABLE_GITHUB_UPDATES", "true")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-  }
-
-  sourceSets.named("main") {
-    kotlin.directories.add(if (fdroidBuild) "src/fdroid/java" else "src/standard/java")
-  }
-  if (fdroidBuild) {
-    sourceSets.named("release") { manifest.srcFile("src/fdroid/AndroidManifest.xml") }
-    sourceSets.named("debug") { manifest.srcFile("src/fdroid/AndroidManifest.xml") }
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -56,9 +45,7 @@ android {
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
-      if (!fdroidBuild) {
-        signingConfig = signingConfigs.getByName("release")
-      }
+      signingConfig = signingConfigs.getByName("release")
     }
     debug {
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
@@ -71,7 +58,7 @@ android {
   }
   splits {
     abi {
-      isEnable = isReleaseTask && !fdroidBuild
+      isEnable = isReleaseTask
       reset()
       include("arm64-v8a", "armeabi-v7a", "x86_64")
       isUniversalApk = true
@@ -96,7 +83,7 @@ android {
   packaging {
     jniLibs {
       // Keep the published native libraries identical with or without an installed NDK.
-      if (fdroidBuild) keepDebugSymbols += "**/*.so"
+      keepDebugSymbols += "**/*.so"
       pickFirsts += listOf("lib/**/libjnidispatch.so")
       excludes += listOf(
         "lib/armeabi/**",
@@ -150,9 +137,7 @@ dependencies {
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.zxing.core)
   // implementation(libs.play.services.code.scanner)
-  if (!fdroidBuild) {
-    implementation(libs.mlkit.barcode.scanning)
-  }
+  // implementation(libs.mlkit.barcode.scanning)
   implementation(libs.iroh.kmp)
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)

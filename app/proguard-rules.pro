@@ -23,9 +23,3 @@
     public static final java.lang.String VERSION_NAME;
     public static final int VERSION_CODE;
 }
-
-# Preserve ML Kit / Firebase ComponentRegistrar constructors for R8 full mode
--keep class * implements com.google.firebase.components.ComponentRegistrar {
-    public <init>();
-    public java.util.List getComponents();
-}

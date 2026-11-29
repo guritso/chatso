@@ -95,25 +95,6 @@ jobs:
                 cp "$apk" "release-apks/Chatso-${TAG_NAME}-release.apk"
               fi
             done
-
-            # Build the F-Droid APK unsigned, as fdroidserver does, then sign it
-            # with the same release key used for the standard APKs.
-            gradle :app:assembleRelease -Pfdroid=true
-            # F-Droid recommends apksigner 34 for reproducible signature copying.
-            APKSIGNER="$ANDROID_HOME/build-tools/34.0.0/apksigner"
-            FDROID_APK="release-apks/Chatso-${TAG_NAME}-fdroid.apk"
-            "$APKSIGNER" sign --ks "$KEYSTORE_PATH" --ks-key-alias upload \
-              --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD \
-              --v1-signing-enabled false --v4-signing-enabled false --out "$FDROID_APK" \
-              app/build/outputs/apk/release/app-release-unsigned.apk
-            CERTS=$("$APKSIGNER" verify --print-certs "$FDROID_APK")
-            printf '%s\n' "$CERTS"
-            EXPECTED_CERT=$(sed -n '/^AllowedAPKSigningKeys:/{n;s/^ *- //p;}' fdroid/com.aistudio.chatso.vxpqmr.yml)
-            ACTUAL_CERT=$(printf '%s\n' "$CERTS" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
-            test -n "$EXPECTED_CERT" && test "$ACTUAL_CERT" = "$EXPECTED_CERT" || {
-              echo 'F-Droid APK signing certificate differs from the existing Chatso release certificate.' >&2
-              exit 1
-            }
           else
             echo "Release signing secrets not configured; building debug APKs."
             keytool -genkeypair -noprompt \

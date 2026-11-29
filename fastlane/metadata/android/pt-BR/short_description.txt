@@ -1,1 +1,0 @@
-Mensageiro P2P criptografado para redes locais, VPNs e relays Iroh.

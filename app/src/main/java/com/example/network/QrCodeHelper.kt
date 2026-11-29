@@ -248,8 +248,6 @@ object QrCodeHelper {
     }
 
     fun decodeFromUri(context: Context, uri: Uri): String? {
-        PlatformQrDecoder.decode(context, uri)?.let { return it }
-
         return try {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             context.contentResolver.openInputStream(uri)?.use { stream ->
@@ -272,8 +270,6 @@ object QrCodeHelper {
 
     fun decodeFromBitmap(bitmap: Bitmap): String? {
         val scaled = scaleDownIfNeeded(bitmap, maxDim = 1600)
-
-        PlatformQrDecoder.decode(scaled)?.let { return it }
 
         return try {
             val width = scaled.width
