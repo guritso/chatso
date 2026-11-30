@@ -12,8 +12,8 @@ android {
     applicationId = "com.aistudio.chatso.vxpqmr"
     minSdk = 24
     targetSdk = 36
-    versionCode = 25
-    versionName = "1.2.13"
+    versionCode = 26
+    versionName = "1.3.0"
     buildConfigField("boolean", "ENABLE_GITHUB_UPDATES", "true")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
