@@ -1799,7 +1799,10 @@ class ExampleRobolectricTest {
             // Scan WITHOUT passing knownTargets — should still discover LocalhostAltPort via loopback port range
             discScanner.scanNetworkNow(knownTargets = emptyList())
             val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
-            while (discScanner.discoveredPeers.value[peerMat.peerId] == null && System.nanoTime() < deadline) {
+            // The peer is reachable both via loopback and via the LAN address, so a
+            // LAN probe may discover it first; the loopback probe upgrades the entry
+            // to Localhost shortly after. Wait for the settled source before asserting.
+            while (discScanner.discoveredPeers.value[peerMat.peerId]?.source != com.example.data.EndpointKind.LOCALHOST.badge && System.nanoTime() < deadline) {
                 delay(25)
             }
             val found = discScanner.discoveredPeers.value[peerMat.peerId]
