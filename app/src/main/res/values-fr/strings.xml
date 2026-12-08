@@ -381,4 +381,5 @@
     <string name="msg_iroh_private_saved">URL du relais privé Iroh enregistrée.</string>
     <string name="contact_iroh_id_label">Iroh Endpoint ID</string>
     <string name="contact_via_iroh">Relais P2P Iroh</string>
+    <string name="cd_tray_drag_handle">Poignée pour agrandir ou réduire le panneau</string>
 </resources>

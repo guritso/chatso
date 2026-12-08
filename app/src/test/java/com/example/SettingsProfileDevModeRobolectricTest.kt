@@ -1,6 +1,7 @@
 package com.example
 
 import android.content.Context
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
@@ -12,6 +13,8 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.ChatDatabase
 import com.example.data.ChatRepository
@@ -1265,6 +1268,190 @@ class SettingsProfileDevModeRobolectricTest {
         composeTestRule.onNodeWithTag("settings_bg_connection_switch").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("settings_bg_connection_switch").performClick()
         assertEquals(false, identityState.value.backgroundConnectionEnabled)
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w412dp-h915dp-xhdpi")
+    fun chatTrayDragHandleExpandsCollapsesAndDismissesOnStickersAndAttachments() {
+        val nowClock = MutableStateFlow(System.currentTimeMillis())
+        composeTestRule.setContent {
+            ChatsoTheme {
+                ChatDetailScreen(
+                    identity = LocalIdentity(isInitialized = true, username = "Me", peerId = "me"),
+                    peer = PeerEntity(
+                        peerId = "peer_tray_drag",
+                        username = "Peer",
+                        publicKeyBase64 = "KEY",
+                        fingerprint = "FP"
+                    ),
+                    messages = emptyList(),
+                    currentMessageLimit = 150,
+                    presence = PeerPresence.ONLINE,
+                    isPeerTyping = false,
+                    activeTransfers = emptyList(),
+                    favoriteStickers = emptyList(),
+                    nowClockFlow = nowClock,
+                    voiceRecordingState = VoiceRecordingState(),
+                    voicePlaybackState = VoicePlaybackState(),
+                    showBackButton = true,
+                    onBack = {},
+                    onLoadMoreMessages = {},
+                    onSendText = { _, _ -> },
+                    onToggleReaction = { _, _ -> },
+                    onTypingChanged = {},
+                    onSendPhotoUri = { _, _ -> },
+                    onSendVideoUri = { _, _ -> },
+                    onSendDocumentUri = { _, _ -> },
+                    onSendStickerStream = { _, _, _, _ -> },
+                    onCheckStickerFavorited = { false },
+                    onToggleFavoriteSticker = {},
+                    onRemoveFavoriteSticker = {},
+                    onSendFavoriteSticker = { _, _ -> },
+                    onStartVoiceRecording = {},
+                    onCancelVoiceRecording = {},
+                    onSendVoiceRecording = {},
+                    onToggleVoicePlayback = { _, _ -> },
+                    onOpenAttachment = { _, _ -> },
+                    onCancelTransfer = {},
+                    onRetryDownload = {},
+                    onSetSelfDestruct = {},
+                    onVerifyPeerKey = {},
+                    onReconnect = {},
+                    onDeleteMessage = {},
+                    onDeleteConversation = {},
+                    onNotify = {}
+                )
+            }
+        }
+
+        // 1) Stickers tray: open -> drag up to expand -> drag down to compact -> drag down further to dismiss
+        composeTestRule.onNodeWithTag("chat_stickers_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("stickers_tray").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("tray_drag_handle").assertIsDisplayed()
+
+        val compactStickerBounds = composeTestRule.onNodeWithTag("stickers_tray").getUnclippedBoundsInRoot()
+        val compactStickerHeight = compactStickerBounds.bottom - compactStickerBounds.top
+
+        composeTestRule.onNodeWithTag("tray_drag_handle").performTouchInput {
+            val stepPx = (-22).dp.toPx()
+            down(center)
+            repeat(10) {
+                advanceEventTime(60)
+                moveBy(Offset(0f, stepPx))
+            }
+            up()
+        }
+        composeTestRule.waitForIdle()
+
+        val expandedStickerBounds = composeTestRule.onNodeWithTag("stickers_tray").getUnclippedBoundsInRoot()
+        val expandedStickerHeight = expandedStickerBounds.bottom - expandedStickerBounds.top
+        assertTrue(
+            "Expected stickers tray height ($expandedStickerHeight) to expand above compact ($compactStickerHeight)",
+            expandedStickerHeight > compactStickerHeight + 80.dp
+        )
+        // Composer bar must remain visible above the expanded tray
+        composeTestRule.onNodeWithTag("chat_composer_input_surface").assertIsDisplayed()
+        val composerBoundsOnStickers = composeTestRule.onNodeWithTag("chat_composer_input_surface").getUnclippedBoundsInRoot()
+        assertTrue(
+            "Expected composer bar (${composerBoundsOnStickers.bottom}) above stickers tray (${expandedStickerBounds.top})",
+            composerBoundsOnStickers.bottom <= expandedStickerBounds.top + 4.dp
+        )
+
+        // Drag down from expanded -> collapses back to compact height without closing
+        composeTestRule.onNodeWithTag("tray_drag_handle").performTouchInput {
+            val stepPx = 22.dp.toPx()
+            down(center)
+            repeat(10) {
+                advanceEventTime(60)
+                moveBy(Offset(0f, stepPx))
+            }
+            up()
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("stickers_tray").assertIsDisplayed()
+        val collapsedStickerBounds = composeTestRule.onNodeWithTag("stickers_tray").getUnclippedBoundsInRoot()
+        val collapsedStickerHeight = collapsedStickerBounds.bottom - collapsedStickerBounds.top
+        assertTrue(
+            "Expected collapsed stickers height ($collapsedStickerHeight) close to compact ($compactStickerHeight)",
+            kotlin.math.abs((collapsedStickerHeight - compactStickerHeight).value) < 24f
+        )
+
+        // Drag down further from compact -> dismisses stickers tray
+        composeTestRule.onNodeWithTag("tray_drag_handle").performTouchInput {
+            val stepPx = 14.dp.toPx()
+            down(center)
+            repeat(10) {
+                advanceEventTime(60)
+                moveBy(Offset(0f, stepPx))
+            }
+            up()
+        }
+        composeTestRule.waitForIdle()
+        assertTrue(
+            composeTestRule.onAllNodes(hasTestTag("stickers_tray")).fetchSemanticsNodes().isEmpty()
+        )
+
+        // 2) Attachments (+) tray: open -> drag up to expand -> drag down to compact -> drag down further to dismiss
+        composeTestRule.onNodeWithTag("chat_attach_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("attachments_tray").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("tray_drag_handle").assertIsDisplayed()
+
+        val compactAttachBounds = composeTestRule.onNodeWithTag("attachments_tray").getUnclippedBoundsInRoot()
+        val compactAttachHeight = compactAttachBounds.bottom - compactAttachBounds.top
+
+        composeTestRule.onNodeWithTag("tray_drag_handle").performTouchInput {
+            val stepPx = (-22).dp.toPx()
+            down(center)
+            repeat(10) {
+                advanceEventTime(60)
+                moveBy(Offset(0f, stepPx))
+            }
+            up()
+        }
+        composeTestRule.waitForIdle()
+
+        val expandedAttachBounds = composeTestRule.onNodeWithTag("attachments_tray").getUnclippedBoundsInRoot()
+        val expandedAttachHeight = expandedAttachBounds.bottom - expandedAttachBounds.top
+        assertTrue(
+            "Expected attachments tray height ($expandedAttachHeight) to expand above compact ($compactAttachHeight)",
+            expandedAttachHeight > compactAttachHeight + 80.dp
+        )
+        composeTestRule.onNodeWithTag("chat_composer_input_surface").assertIsDisplayed()
+        val composerBoundsOnAttach = composeTestRule.onNodeWithTag("chat_composer_input_surface").getUnclippedBoundsInRoot()
+        assertTrue(
+            "Expected composer bar (${composerBoundsOnAttach.bottom}) above attachments tray (${expandedAttachBounds.top})",
+            composerBoundsOnAttach.bottom <= expandedAttachBounds.top + 4.dp
+        )
+
+        // Drag down to compact
+        composeTestRule.onNodeWithTag("tray_drag_handle").performTouchInput {
+            val stepPx = 22.dp.toPx()
+            down(center)
+            repeat(10) {
+                advanceEventTime(60)
+                moveBy(Offset(0f, stepPx))
+            }
+            up()
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("attachments_tray").assertIsDisplayed()
+
+        // Drag down further to dismiss
+        composeTestRule.onNodeWithTag("tray_drag_handle").performTouchInput {
+            val stepPx = 14.dp.toPx()
+            down(center)
+            repeat(10) {
+                advanceEventTime(60)
+                moveBy(Offset(0f, stepPx))
+            }
+            up()
+        }
+        composeTestRule.waitForIdle()
+        assertTrue(
+            composeTestRule.onAllNodes(hasTestTag("attachments_tray")).fetchSemanticsNodes().isEmpty()
+        )
     }
 }
 

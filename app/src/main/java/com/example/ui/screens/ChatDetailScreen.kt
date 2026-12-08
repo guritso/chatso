@@ -325,6 +325,11 @@ fun ChatDetailScreen(
     var heldTrayHeightDp by remember(peer.peerId) { mutableStateOf(0.dp) }
     var lastKeyboardHeightDp by remember { mutableStateOf(296.dp) }
     var chatAreaHeightDp by remember { mutableStateOf(640.dp) }
+    var composerRowHeightDp by remember { mutableStateOf(64.dp) }
+    var isTrayExpanded by rememberSaveable(peer.peerId) { mutableStateOf(false) }
+    var isDraggingTray by remember(peer.peerId) { mutableStateOf(false) }
+    var dragStartHeightDp by remember(peer.peerId) { mutableStateOf(0.dp) }
+    var dragWasExpanded by remember(peer.peerId) { mutableStateOf(false) }
 
     LaunchedEffect(activeTrayMode) {
         if (activeTrayMode != ComposerTrayMode.NONE) {
@@ -335,6 +340,8 @@ fun ChatDetailScreen(
     BackHandler(enabled = activeTrayMode != ComposerTrayMode.NONE) {
         overlayTrayForIme = null
         heldTrayHeightDp = 0.dp
+        isTrayExpanded = false
+        isDraggingTray = false
         activeTrayMode = ComposerTrayMode.NONE
     }
 
@@ -525,14 +532,17 @@ fun ChatDetailScreen(
 
     val compactMaxDp = (chatAreaHeightDp - 96.dp - navBarBottomDp).coerceAtLeast(220.dp)
     val compactTrayHeightDp = lastKeyboardHeightDp.coerceIn(200.dp, compactMaxDp)
+    val expandedTrayHeightDp = (chatAreaHeightDp - composerRowHeightDp - navBarBottomDp - 12.dp)
+        .coerceAtLeast(compactTrayHeightDp)
     val targetTrayHeightDp = when (activeTrayMode) {
         ComposerTrayMode.NONE -> if (overlayTrayForIme != null) heldTrayHeightDp else 0.dp
         ComposerTrayMode.STICKERS,
-        ComposerTrayMode.ATTACHMENTS -> compactTrayHeightDp
+        ComposerTrayMode.ATTACHMENTS -> if (isTrayExpanded) expandedTrayHeightDp else compactTrayHeightDp
     }
 
     val trayHeightAnim = remember(peer.peerId) { Animatable(0.dp, Dp.VectorConverter) }
-    LaunchedEffect(activeTrayMode, overlayTrayForIme, targetTrayHeightDp) {
+    LaunchedEffect(activeTrayMode, overlayTrayForIme, targetTrayHeightDp, isDraggingTray) {
+        if (isDraggingTray) return@LaunchedEffect
         if (activeTrayMode != ComposerTrayMode.NONE) {
             if (trayHeightAnim.value < 1.dp && (effectiveImeDp > 120.dp || targetImeDp > 120.dp)) {
                 trayHeightAnim.snapTo(targetTrayHeightDp)
@@ -594,6 +604,8 @@ fun ChatDetailScreen(
         if (currentTray != ComposerTrayMode.NONE) {
             overlayTrayForIme = currentTray
             heldTrayHeightDp = compactTrayHeightDp
+            isTrayExpanded = false
+            isDraggingTray = false
             activeTrayMode = ComposerTrayMode.NONE
         }
         inputFocusRequester.requestFocus()
@@ -610,6 +622,10 @@ fun ChatDetailScreen(
         val wasShowingImeOrOverlay = (exactIme != null) || overlayTrayForIme != null
         overlayTrayForIme = null
         heldTrayHeightDp = 0.dp
+        if (activeTrayMode == ComposerTrayMode.NONE || wasShowingImeOrOverlay) {
+            isTrayExpanded = false
+        }
+        isDraggingTray = false
         activeTrayMode = mode
         if (wasShowingImeOrOverlay) {
             scope.launch { trayHeightAnim.snapTo(effectiveCompact) }
@@ -621,7 +637,70 @@ fun ChatDetailScreen(
     fun dismissTray() {
         overlayTrayForIme = null
         heldTrayHeightDp = 0.dp
+        isTrayExpanded = false
+        isDraggingTray = false
         activeTrayMode = ComposerTrayMode.NONE
+    }
+
+    fun handleTrayDragStart() {
+        dragWasExpanded = isTrayExpanded
+        dragStartHeightDp = trayHeightAnim.value
+        isDraggingTray = true
+    }
+
+    fun handleTrayDragDeltaPx(totalDeltaYPx: Float) {
+        val deltaDp = with(density) { totalDeltaYPx.toDp() }
+        val nextHeightDp = (dragStartHeightDp - deltaDp).coerceIn(0.dp, expandedTrayHeightDp)
+        scope.launch {
+            trayHeightAnim.snapTo(nextHeightDp)
+        }
+    }
+
+    fun handleTrayDragEnd(velocityYPxPerSec: Float) {
+        val currentHeightDp = trayHeightAnim.value
+        val expandableRangeDp = (expandedTrayHeightDp - compactTrayHeightDp).coerceAtLeast(0.dp)
+        val canExpand = expandableRangeDp > 24.dp
+        val expandThresholdDp = compactTrayHeightDp + minOf(64.dp, expandableRangeDp * 0.35f)
+        val collapseThresholdDp = expandedTrayHeightDp - minOf(64.dp, expandableRangeDp * 0.35f)
+        val dismissThresholdDp = compactTrayHeightDp - minOf(72.dp, compactTrayHeightDp * 0.35f)
+        val flingThresholdPx = with(density) { 600.dp.toPx() }
+
+        when {
+            currentHeightDp < dismissThresholdDp -> {
+                overlayTrayForIme = null
+                heldTrayHeightDp = 0.dp
+                isTrayExpanded = false
+                activeTrayMode = ComposerTrayMode.NONE
+            }
+            velocityYPxPerSec >= flingThresholdPx -> {
+                if (dragWasExpanded && currentHeightDp >= compactTrayHeightDp * 0.85f) {
+                    isTrayExpanded = false
+                } else {
+                    overlayTrayForIme = null
+                    heldTrayHeightDp = 0.dp
+                    isTrayExpanded = false
+                    activeTrayMode = ComposerTrayMode.NONE
+                }
+            }
+            velocityYPxPerSec <= -flingThresholdPx -> {
+                if (currentHeightDp < compactTrayHeightDp * 0.6f) {
+                    isTrayExpanded = false
+                } else if (canExpand) {
+                    isTrayExpanded = true
+                }
+            }
+            dragWasExpanded -> {
+                isTrayExpanded = canExpand && currentHeightDp >= collapseThresholdDp
+            }
+            else -> {
+                isTrayExpanded = canExpand && currentHeightDp > expandThresholdDp
+            }
+        }
+        isDraggingTray = false
+    }
+
+    fun handleTrayDragCancel() {
+        isDraggingTray = false
     }
 
     val isConnected = presence != PeerPresence.OFFLINE
@@ -1110,6 +1189,9 @@ fun ChatDetailScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .onSizeChanged { size ->
+                            composerRowHeightDp = with(density) { size.height.toDp() }
+                        }
                         .padding(horizontal = 10.dp, vertical = 8.dp)
                 ) {
                     if (voiceRecordingState.isRecording) {
@@ -1478,7 +1560,11 @@ fun ChatDetailScreen(
                                         onRemovePackSticker = onRemovePackSticker,
                                         onRenameStickerPack = onRenameStickerPack,
                                         onDeleteStickerPack = onDeleteStickerPack,
-                                        onPickStickerPackUri = onImportStickerPackFromUri
+                                        onPickStickerPackUri = onImportStickerPackFromUri,
+                                        onTrayDragStart = { handleTrayDragStart() },
+                                        onTrayDragDeltaPx = { handleTrayDragDeltaPx(it) },
+                                        onTrayDragEnd = { handleTrayDragEnd(it) },
+                                        onTrayDragCancel = { handleTrayDragCancel() }
                                     )
 
                                     ComposerTrayMode.ATTACHMENTS -> AttachmentsMenuTray(
@@ -1504,7 +1590,11 @@ fun ChatDetailScreen(
                                             onSendDocumentUri(uri, replyTarget)
                                         },
                                         onOpenSelfDestruct = { showSelfDestructDialog = true },
-                                        onNotify = onNotify
+                                        onNotify = onNotify,
+                                        onTrayDragStart = { handleTrayDragStart() },
+                                        onTrayDragDeltaPx = { handleTrayDragDeltaPx(it) },
+                                        onTrayDragEnd = { handleTrayDragEnd(it) },
+                                        onTrayDragCancel = { handleTrayDragCancel() }
                                     )
 
                                     ComposerTrayMode.NONE -> Unit

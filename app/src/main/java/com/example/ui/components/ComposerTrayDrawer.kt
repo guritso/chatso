@@ -9,6 +9,10 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.verticalDrag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -62,18 +66,26 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -92,6 +104,83 @@ enum class ComposerTrayMode {
     NONE,
     STICKERS,
     ATTACHMENTS
+}
+
+@Composable
+fun ComposerTrayDragHandle(
+    onDragStart: () -> Unit = {},
+    onDragDeltaPx: (totalDeltaYPx: Float) -> Unit = {},
+    onDragEnd: (velocityYPxPerSec: Float) -> Unit = {},
+    onDragCancel: () -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    var isDragging by remember { mutableStateOf(false) }
+    var handleRootTopY by remember { mutableStateOf(0f) }
+
+    val currentOnDragStart by rememberUpdatedState(onDragStart)
+    val currentOnDragDeltaPx by rememberUpdatedState(onDragDeltaPx)
+    val currentOnDragEnd by rememberUpdatedState(onDragEnd)
+    val currentOnDragCancel by rememberUpdatedState(onDragCancel)
+    val dragHandleCd = stringResource(R.string.cd_tray_drag_handle)
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(28.dp)
+            .onGloballyPositioned { coords ->
+                handleRootTopY = coords.positionInRoot().y
+            }
+            .semantics { contentDescription = dragHandleCd }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val velocityTracker = VelocityTracker()
+                    velocityTracker.addPosition(
+                        down.uptimeMillis,
+                        Offset(0f, handleRootTopY + down.position.y)
+                    )
+                    val startChange = awaitVerticalTouchSlopOrCancellation(down.id) { change, _ ->
+                        change.consume()
+                    }
+                    if (startChange != null) {
+                        val startScreenY = handleRootTopY + down.position.y
+                        isDragging = true
+                        currentOnDragStart()
+                        val initialScreenY = handleRootTopY + startChange.position.y
+                        velocityTracker.addPosition(startChange.uptimeMillis, Offset(0f, initialScreenY))
+                        currentOnDragDeltaPx(initialScreenY - startScreenY)
+
+                        val completed = verticalDrag(startChange.id) { dragChange ->
+                            val screenY = handleRootTopY + dragChange.position.y
+                            velocityTracker.addPosition(dragChange.uptimeMillis, Offset(0f, screenY))
+                            currentOnDragDeltaPx(screenY - startScreenY)
+                            dragChange.consume()
+                        }
+                        isDragging = false
+                        if (completed) {
+                            val velocityY = velocityTracker.calculateVelocity().y
+                            currentOnDragEnd(velocityY)
+                        } else {
+                            currentOnDragCancel()
+                        }
+                    }
+                }
+            }
+            .testTag("tray_drag_handle"),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .width(36.dp)
+                .height(4.dp)
+                .clip(CircleShape)
+                .background(
+                    MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                        alpha = if (isDragging) 0.65f else 0.38f
+                    )
+                )
+        )
+    }
 }
 
 private data class UnifiedStickerEntry(
@@ -118,6 +207,10 @@ fun StickersTrayContent(
     onRenameStickerPack: (packId: String, newName: String) -> Unit = { _, _ -> },
     onDeleteStickerPack: (String) -> Unit = {},
     onPickStickerPackUri: (Uri) -> Unit = {},
+    onTrayDragStart: () -> Unit = {},
+    onTrayDragDeltaPx: (Float) -> Unit = {},
+    onTrayDragEnd: (Float) -> Unit = {},
+    onTrayDragCancel: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var selectedTabKey by rememberSaveable { mutableStateOf("all") }
@@ -231,10 +324,16 @@ fun StickersTrayContent(
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            ComposerTrayDragHandle(
+                onDragStart = onTrayDragStart,
+                onDragDeltaPx = onTrayDragDeltaPx,
+                onDragEnd = onTrayDragEnd,
+                onDragCancel = onTrayDragCancel
+            )
             LazyRow(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -743,6 +842,10 @@ fun AttachmentsMenuTray(
     onSendDocumentUri: (Uri) -> Unit,
     onOpenSelfDestruct: () -> Unit,
     onNotify: (String) -> Unit,
+    onTrayDragStart: () -> Unit = {},
+    onTrayDragDeltaPx: (Float) -> Unit = {},
+    onTrayDragEnd: (Float) -> Unit = {},
+    onTrayDragCancel: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -829,11 +932,17 @@ fun AttachmentsMenuTray(
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            ComposerTrayDragHandle(
+                onDragStart = onTrayDragStart,
+                onDragDeltaPx = onTrayDragDeltaPx,
+                onDragEnd = onTrayDragEnd,
+                onDragCancel = onTrayDragCancel
+            )
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 16.dp),
+                    .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Row(
